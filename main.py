@@ -11,14 +11,19 @@ from datetime import datetime, timezone
 import anthropic
 
 from autopost import history as history_mod
+from autopost.alerts import notify_failure
 from autopost.approval import Decision, review
-from autopost.config import ConfigError, load_config
+from autopost.config import Config, ConfigError, load_config
 from autopost.drafter import Draft, DraftError, draft_post
 from autopost.pillars import PILLARS, SLOT_LABEL, SLOTS, Pillar, pillar_for, slot_for, to_ist
 from autopost.publisher import PublishError, Telegram
 from autopost.research import gather_sources
 
 log = logging.getLogger("autopost")
+
+
+class RunFailed(RuntimeError):
+    """A known failure: reported to the admin on Telegram and the run exits non-zero."""
 
 
 def _truthy(value: str | None) -> bool:
@@ -53,44 +58,13 @@ def _record(history: list[dict], now: datetime, pillar: Pillar, slot: str, draft
     })
 
 
-def run() -> int:
-    try:
-        from dotenv import load_dotenv
-
-        load_dotenv()
-    except ImportError:
-        pass
-
-    args = parse_args()
-    dry_run = args.dry_run or _truthy(os.getenv("DRY_RUN"))
-    try:
-        forced_pillar = _optional_choice(args.pillar, "FORCE_PILLAR", set(PILLARS))
-        forced_slot = _optional_choice(args.slot, "FORCE_SLOT", set(SLOTS))
-    except ValueError as exc:
-        log.error("%s", exc)
-        return 2
-
-    try:
-        config = load_config(dry_run)
-    except ConfigError as exc:
-        log.error("%s", exc)
-        return 2
-
-    now = datetime.now(timezone.utc)
-    slot = forced_slot or slot_for(now)
-    pillar = PILLARS[forced_pillar] if forced_pillar else pillar_for(now, slot)
-    log.info(
-        "Slot: %s (%s IST) | pillar: %s (%s) | model: %s | dry_run=%s | approval=%s",
-        slot, SLOT_LABEL[slot], pillar.key, pillar.name, config.model, dry_run, config.require_approval,
-    )
-
+def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pillar) -> int:
     history = history_mod.load_history(config.history_path)
     seen = history_mod.seen_urls(history)
 
     sources = gather_sources(config.tavily_api_key, pillar, seen)
     if not sources:
-        log.error("No unseen research results found; nothing to post.")
-        return 1
+        raise RunFailed("No unseen research results found.")
     log.info("Collected %d sources", len(sources))
 
     client = anthropic.Anthropic(api_key=config.anthropic_api_key)
@@ -109,8 +83,7 @@ def run() -> int:
     try:
         draft = make_draft([])
     except DraftError as exc:
-        log.error("%s", exc)
-        return 1
+        raise RunFailed(str(exc)) from exc
 
     if dry_run:
         print("\n----- DRAFT (dry run, not published) -----\n")
@@ -145,13 +118,57 @@ def run() -> int:
 
         message_id = tg.send_message(config.telegram_channel_id, draft.text)
     except PublishError as exc:
-        log.error("%s", exc)
-        return 1
+        raise RunFailed(str(exc)) from exc
     log.info("Published message %s: %s", message_id, draft.headline)
 
     _record(history, now, pillar, slot, draft, "published")
     history_mod.save_history(config.history_path, history)
     return 0
+
+
+def run() -> int:
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv()
+    except ImportError:
+        pass
+
+    args = parse_args()
+    dry_run = args.dry_run or _truthy(os.getenv("DRY_RUN"))
+    try:
+        forced_pillar = _optional_choice(args.pillar, "FORCE_PILLAR", set(PILLARS))
+        forced_slot = _optional_choice(args.slot, "FORCE_SLOT", set(SLOTS))
+    except ValueError as exc:
+        log.error("%s", exc)
+        return 2
+
+    try:
+        config = load_config(dry_run)
+    except ConfigError as exc:
+        log.error("%s", exc)
+        return 2
+
+    now = datetime.now(timezone.utc)
+    slot = forced_slot or slot_for(now)
+    pillar = PILLARS[forced_pillar] if forced_pillar else pillar_for(now, slot)
+    log.info(
+        "Slot: %s (%s IST) | pillar: %s (%s) | model: %s | dry_run=%s | approval=%s",
+        slot, SLOT_LABEL[slot], pillar.key, pillar.name, config.model, dry_run, config.require_approval,
+    )
+
+    try:
+        return _execute(config, dry_run, now, slot, pillar)
+    except RunFailed as exc:
+        reason = str(exc)
+        log.error("%s", reason)
+    except Exception as exc:  # anything unexpected must still alert the admin and fail the run
+        reason = f"{type(exc).__name__}: {exc}"
+        log.exception("Unexpected failure")
+
+    if not dry_run and config.telegram_bot_token and config.admin_chat_id:
+        notify_failure(Telegram(config.telegram_bot_token), config.admin_chat_id, SLOT_LABEL[slot], pillar.name, reason)
+    return 1
 
 
 if __name__ == "__main__":

@@ -166,6 +166,13 @@ class ValidateTests(unittest.TestCase):
         post = GOOD_POST.replace(REPO_URL, "https://github.com/made/up")
         self.assertTrue(any("research material" in i for i in self.check(post).hard))
 
+    def test_long_headline_is_a_soft_issue(self):
+        long = "one two three four five six seven eight nine ten eleven twelve thirteen"
+        post = GOOD_POST.replace("Acme Agents: a tiny MCP server framework", long)
+        result = self.check(post)
+        self.assertEqual(result.hard, [])
+        self.assertTrue(any("Headline is 13 words" in i for i in result.soft))
+
     def test_channel_link_is_not_a_source_link(self):
         post = GOOD_POST.replace(f"Join {HANDLE}", 'Join <a href="https://t.me/AgenticAIGenAI">us</a>')
         self.assertEqual(self.check(post).urls, [REPO_URL])

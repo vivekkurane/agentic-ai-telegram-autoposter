@@ -18,6 +18,7 @@ HEADLINE_RE = re.compile(r"<b>(.*?)</b>", re.DOTALL)
 
 WORDS_MIN, WORDS_MAX = 180, 240
 WORDS_TOLERANCE = 20  # outside target +/- tolerance triggers a retry
+HEADLINE_MAX_WORDS = 12  # prompt asks for 10; allow a little slack before retrying
 
 
 def footer_for(handle: str) -> str:
@@ -131,6 +132,9 @@ def validate_post(
 
     if not re.match(r"^\S{1,8}\s*<b>", post):
         result.soft.append("Post must start with a hook emoji followed by a <b>bold headline</b>, with no preamble.")
+    headline_words = len(result.headline.split())
+    if headline_words > HEADLINE_MAX_WORDS:
+        result.soft.append(f"Headline is {headline_words} words; keep it to about 10 (max {HEADLINE_MAX_WORDS}).")
     if not (WORDS_MIN - WORDS_TOLERANCE <= result.words <= WORDS_MAX + WORDS_TOLERANCE):
         result.soft.append(f"Post is {result.words} words; target is {WORDS_MIN}-{WORDS_MAX}.")
     if pillar.is_roundup:

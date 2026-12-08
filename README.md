@@ -74,6 +74,14 @@ and set `TELEGRAM_CHANNEL_ID` to your own numeric user id: "publish" then lands 
   rejected so the model can't invent URLs. Hard failures (bad HTML, duplicate or unknown link)
   never reach you or the channel; the run exits non-zero. Style misses (word count, bullet count) are
   retried, and shown to you as-is if still off after 3 attempts.
+- **Failure alerts:** if a slot fails (no research results, a draft that can't pass validation, an API
+  error), the bot sends "⚠️ ... post failed" with the reason to `ADMIN_CHAT_ID` and the run exits
+  non-zero. An unanswered approval is a skip, not a failure.
+- **Sources:** the prompt asks Claude to link the primary source (repo, paper, official announcement)
+  and lists links found inside each research page so it can find them. Headlines are capped near 10 words.
+- **Token limit:** models such as Sonnet 5.5 think before answering, and that thinking counts against
+  `max_tokens`. The bot sends 16,000 and `effort: medium`, and treats a reply that hit the limit as
+  unusable (a cut-off post is never published).
 - Tavily's `days` filter only applies to news searches, so general searches use a `week` window.
   If fewer than 3 unseen results are found, the window widens (3 → 7 → 14 days).
 - History keeps the last 50 entries (about 25 days at two posts a day).
