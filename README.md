@@ -74,6 +74,9 @@ and set `TELEGRAM_CHANNEL_ID` to your own numeric user id: "publish" then lands 
   rejected so the model can't invent URLs. Hard failures (bad HTML, duplicate or unknown link)
   never reach you or the channel; the run exits non-zero. Style misses (word count, bullet count) are
   retried, and shown to you as-is if still off after 3 attempts.
+- **Backup Tavily key:** set the optional `TAVILY_API_KEY_2` (secret and/or `.env`). If the first key is
+  invalid, out of credits or rate-limited, the run switches to the second for its remaining searches.
+  Only key-related errors trigger the switch; timeouts and bad requests do not.
 - **Failure alerts:** if a slot fails (no research results, a draft that can't pass validation, an API
   error), the bot sends "⚠️ ... post failed" with the reason to `ADMIN_CHAT_ID` and the run exits
   non-zero. An unanswered approval is a skip, not a failure.

@@ -17,7 +17,7 @@ class ConfigError(RuntimeError):
 @dataclass(frozen=True)
 class Config:
     anthropic_api_key: str
-    tavily_api_key: str
+    tavily_api_keys: tuple[str, ...]  # primary first, optional backup second
     telegram_bot_token: str | None
     telegram_channel_id: str | None
     model: str
@@ -69,7 +69,8 @@ def load_config(dry_run: bool) -> Config:
 
     return Config(
         anthropic_api_key=_env("ANTHROPIC_API_KEY"),
-        tavily_api_key=_env("TAVILY_API_KEY"),
+        # Optional backup key; skip it if it is blank or the same as the primary.
+        tavily_api_keys=tuple(dict.fromkeys(k for k in (_env("TAVILY_API_KEY"), _env("TAVILY_API_KEY_2")) if k)),
         telegram_bot_token=_env("TELEGRAM_BOT_TOKEN") or None,
         telegram_channel_id=channel_id,
         model=_env("ANTHROPIC_MODEL") or DEFAULT_MODEL,

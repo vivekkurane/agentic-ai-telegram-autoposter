@@ -62,7 +62,7 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
     history = history_mod.load_history(config.history_path)
     seen = history_mod.seen_urls(history)
 
-    sources = gather_sources(config.tavily_api_key, pillar, seen)
+    sources = gather_sources(config.tavily_api_keys, pillar, seen)
     if not sources:
         raise RunFailed("No unseen research results found.")
     log.info("Collected %d sources", len(sources))

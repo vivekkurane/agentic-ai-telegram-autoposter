@@ -81,6 +81,13 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.admin_chat_id, "42")
         self.assertEqual(config.approval_timeout_min, 60)
 
+    def test_backup_tavily_key_is_optional_and_deduplicated(self):
+        base = {"ADMIN_CHAT_ID": "42"}
+        self.assertEqual(self.load(base).tavily_api_keys, ("t",))
+        self.assertEqual(self.load({**base, "TAVILY_API_KEY_2": " t2\n"}).tavily_api_keys, ("t", "t2"))
+        self.assertEqual(self.load({**base, "TAVILY_API_KEY_2": "t"}).tavily_api_keys, ("t",))
+        self.assertEqual(self.load({**base, "TAVILY_API_KEY_2": ""}).tavily_api_keys, ("t",))
+
     def test_approval_can_be_turned_off(self):
         config = self.load({"REQUIRE_APPROVAL": "false"})
         self.assertFalse(config.require_approval)
