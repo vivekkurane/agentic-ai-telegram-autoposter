@@ -1,0 +1,79 @@
+name: Autopost
+
+on:
+  schedule:
+    # 10:00 AM IST = 04:30 UTC (morning slot)
+    - cron: "30 4 * * *"
+    # 7:00 PM IST = 13:30 UTC (evening slot)
+    - cron: "30 13 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Draft only; do not publish or update history"
+        type: boolean
+        default: true
+      slot:
+        description: "Override the slot (auto picks by IST time of day)"
+        type: choice
+        default: auto
+        options: [auto, am, pm]
+      pillar:
+        description: "Override the slot's content pillar"
+        type: choice
+        default: auto
+        options: [auto, repos, workflows, research, roundup]
+
+permissions:
+  contents: write
+
+# One run at a time: only one getUpdates consumer may poll the bot.
+concurrency:
+  group: autopost
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    # Approval wait (default 60 min) plus drafting and regenerations.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run tests
+        run: python -m unittest discover -v
+
+      - name: Generate and publish post
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}
+          # Repo variables (Settings > Secrets and variables > Actions > Variables).
+          # After the review month, set REQUIRE_APPROVAL to false.
+          REQUIRE_APPROVAL: ${{ vars.REQUIRE_APPROVAL || 'true' }}
+          APPROVAL_TIMEOUT_MIN: ${{ vars.APPROVAL_TIMEOUT_MIN || '60' }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          FORCE_SLOT: ${{ inputs.slot }}
+          FORCE_PILLAR: ${{ inputs.pillar }}
+        run: python main.py
+
+      - name: Commit updated history
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add history.json
+          if git diff --cached --quiet; then
+            echo "No history changes to commit."
+          else
+            git commit -m "chore: update history.json [skip ci]"
+            git push
+          fi

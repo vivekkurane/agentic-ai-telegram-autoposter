@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+import logging
+import time
+
+import requests
+
+log = logging.getLogger(__name__)
+
+API_URL = "https://api.telegram.org/bot{token}/{method}"
+MAX_RATE_LIMIT_WAIT = 60
+
+
+class PublishError(RuntimeError):
+    pass
+
+
+class Telegram:
+    """Minimal Telegram Bot API client. The token never appears in errors or logs."""
+
+    def __init__(self, token: str):
+        self._token = token
+
+    def _call(self, method: str, payload: dict, http_timeout: float = 30) -> object:
+        url = API_URL.format(token=self._token, method=method)
+        for attempt in (1, 2):
+            try:
+                resp = requests.post(url, json=payload, timeout=http_timeout)
+            except requests.RequestException as exc:
+                # Never include the URL: it contains the bot token.
+                raise PublishError(f"Telegram {method} request failed: {type(exc).__name__}") from None
+            try:
+                data = resp.json()
+            except ValueError:
+                raise PublishError(f"Telegram {method} returned non-JSON (HTTP {resp.status_code})") from None
+
+            if data.get("ok"):
+                return data["result"]
+
+            retry_after = (data.get("parameters") or {}).get("retry_after")
+            if resp.status_code == 429 and retry_after and attempt == 1:
+                wait = min(int(retry_after), MAX_RATE_LIMIT_WAIT)
+                log.warning("Rate limited by Telegram; sleeping %ds", wait)
+                time.sleep(wait)
+                continue
+            raise PublishError(f"Telegram {method} error {data.get('error_code')}: {data.get('description')}")
+        raise PublishError(f"Telegram {method} failed")
+
+    def send_message(self, chat_id: str, text: str, reply_markup: dict | None = None) -> int:
+        """Send an HTML message. Returns the new message id."""
+        payload: dict = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
+        result = self._call("sendMessage", payload)
+        return int(result["message_id"])  # type: ignore[index]
+
+    def get_updates(self, offset: int | None, timeout: int = 25) -> list[dict]:
+        """Long-poll for button taps."""
+        payload: dict = {"timeout": timeout, "allowed_updates": ["callback_query"]}
+        if offset is not None:
+            payload["offset"] = offset
+        return self._call("getUpdates", payload, http_timeout=timeout + 15)  # type: ignore[return-value]
+
+    def answer_callback_query(self, callback_id: str, text: str = "") -> None:
+        self._call("answerCallbackQuery", {"callback_query_id": callback_id, "text": text})
+
+    def clear_keyboard(self, chat_id: str, message_id: int) -> None:
+        self._call(
+            "editMessageReplyMarkup",
+            {"chat_id": chat_id, "message_id": message_id, "reply_markup": {"inline_keyboard": []}},
+        )

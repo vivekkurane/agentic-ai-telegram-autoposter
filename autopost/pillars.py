@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+IST = ZoneInfo("Asia/Kolkata")
+
+
+@dataclass(frozen=True)
+class Search:
+    query: str
+    domains: tuple[str, ...] = ()
+    topic: str | None = None  # overrides the pillar's Tavily topic for this search
+
+
+@dataclass(frozen=True)
+class Pillar:
+    key: str
+    name: str
+    angle: str
+    searches: tuple[Search, ...]
+    # Tavily topic: "news" supports a `days` filter, "general" supports `time_range`.
+    topic: str
+    # Recency windows (days) tried in order until enough fresh results are found.
+    windows_days: tuple[int, ...]
+    is_roundup: bool = False
+
+
+PILLARS: dict[str, Pillar] = {
+    "repos": Pillar(
+        key="repos",
+        name="Trending Open-Source AI Repos",
+        angle=(
+            "Spotlight ONE trending open-source AI repository: an agent framework, MCP server, "
+            "local-LLM tool, or developer utility. Explain the problem it solves, its key technical "
+            "features, and include an install/usage command in <code> ONLY if it appears in the "
+            "research material. The link must be the repository's GitHub URL."
+        ),
+        searches=(
+            Search("trending open-source AI agent framework MCP server GitHub repository", ("github.com",)),
+            Search("new open-source local LLM tool or MCP server released on GitHub"),
+        ),
+        topic="general",
+        windows_days=(3, 7, 14),
+    ),
+    "workflows": Pillar(
+        key="workflows",
+        name="Agentic Workflows & System Prompts",
+        angle=(
+            "Share ONE practical agentic-workflow insight: a multi-agent architecture (LangGraph, "
+            "CrewAI, AutoGen, Claude tool-use), a copy-pasteable system prompt (put it in <pre>), or a "
+            "concrete RAG / evaluation tip. It must be specific enough that a developer can apply it today."
+        ),
+        searches=(
+            Search("multi-agent architecture LangGraph CrewAI AutoGen Claude tool use tutorial"),
+            Search("agent system prompt best practices RAG evaluation tips for production"),
+        ),
+        topic="general",
+        windows_days=(3, 7, 14),
+    ),
+    "research": Pillar(
+        key="research",
+        name="Deep-Dive Research & Model Breakdown",
+        angle=(
+            "Break down ONE new generative-AI model release, benchmark result, or notable ArXiv paper. "
+            "The three bullets must be three practical takeaways for builders (what changed, how it "
+            "compares, what to do with it)."
+        ),
+        searches=(
+            Search("new large language model release benchmarks"),
+            Search("notable arXiv paper LLM agents reasoning", ("arxiv.org",), topic="general"),
+        ),
+        topic="news",
+        windows_days=(3, 7, 14),
+    ),
+    "roundup": Pillar(
+        key="roundup",
+        name="Weekly Top 5 AI Breakthroughs",
+        angle=(
+            "Write a scannable weekend digest of the TOP 5 Agentic / Gen AI drops of the past week, "
+            "designed to be forwarded. Pick five distinct items (models, tools, repos, papers)."
+        ),
+        searches=(
+            Search("top agentic AI and generative AI announcements this week"),
+            Search("new LLM model release this week"),
+            Search("open-source AI agent framework release this week"),
+        ),
+        topic="news",
+        windows_days=(7, 14),
+        is_roundup=True,
+    ),
+}
+
+SLOTS = ("am", "pm")
+SLOT_LABEL = {"am": "10:00 AM", "pm": "7:00 PM"}  # IST, matches the workflow crons
+PM_START_HOUR_IST = 14  # runs at/after 14:00 IST are the evening slot
+
+# Monday=0 ... Sunday=6 -> (morning pillar, evening pillar)
+SLOT_SCHEDULE = {
+    0: ("repos", "workflows"),
+    1: ("workflows", "repos"),
+    2: ("research", "workflows"),
+    3: ("repos", "research"),
+    4: ("workflows", "repos"),
+    5: ("roundup", "workflows"),
+    6: ("roundup", "repos"),
+}
+
+
+def to_ist(dt: datetime) -> datetime:
+    return dt.astimezone(IST) if dt.tzinfo else dt.replace(tzinfo=IST)
+
+
+def slot_for(dt: datetime) -> str:
+    """Which daily slot a run belongs to, from IST time of day (robust to delayed crons)."""
+    return "am" if to_ist(dt).hour < PM_START_HOUR_IST else "pm"
+
+
+def pillar_for(dt: datetime, slot: str = "am") -> Pillar:
+    morning, evening = SLOT_SCHEDULE[to_ist(dt).weekday()]
+    return PILLARS[morning if slot == "am" else evening]

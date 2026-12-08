@@ -1,0 +1,162 @@
+"""Entry point: pick the slot's pillar, research, draft, (approve), publish, record history."""
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sys
+import time
+from datetime import datetime, timezone
+
+import anthropic
+
+from autopost import history as history_mod
+from autopost.approval import Decision, review
+from autopost.config import ConfigError, load_config
+from autopost.drafter import Draft, DraftError, draft_post
+from autopost.pillars import PILLARS, SLOT_LABEL, SLOTS, Pillar, pillar_for, slot_for, to_ist
+from autopost.publisher import PublishError, Telegram
+from autopost.research import gather_sources
+
+log = logging.getLogger("autopost")
+
+
+def _truthy(value: str | None) -> bool:
+    return (value or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Generate and publish a Telegram post.")
+    parser.add_argument("--dry-run", action="store_true", help="Print the post; do not publish or update history.")
+    parser.add_argument("--pillar", choices=sorted(PILLARS), help="Override the slot's content pillar.")
+    parser.add_argument("--slot", choices=SLOTS, help="Override the slot (am = 10:00, pm = 19:00 IST).")
+    return parser.parse_args()
+
+
+def _optional_choice(cli_value: str | None, env_name: str, valid: set[str]) -> str | None:
+    value = cli_value or os.getenv(env_name, "").strip() or None
+    if value == "auto":
+        return None
+    if value and value not in valid:
+        raise ValueError(f"{env_name}={value!r} is not one of: {', '.join(sorted(valid))}")
+    return value
+
+
+def _record(history: list[dict], now: datetime, pillar: Pillar, slot: str, draft: Draft, status: str) -> None:
+    history.append({
+        "date": to_ist(now).date().isoformat(),
+        "slot": slot,
+        "pillar": pillar.key,
+        "headline": draft.headline,
+        "urls": draft.urls,
+        "status": status,
+    })
+
+
+def run() -> int:
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv()
+    except ImportError:
+        pass
+
+    args = parse_args()
+    dry_run = args.dry_run or _truthy(os.getenv("DRY_RUN"))
+    try:
+        forced_pillar = _optional_choice(args.pillar, "FORCE_PILLAR", set(PILLARS))
+        forced_slot = _optional_choice(args.slot, "FORCE_SLOT", set(SLOTS))
+    except ValueError as exc:
+        log.error("%s", exc)
+        return 2
+
+    try:
+        config = load_config(dry_run)
+    except ConfigError as exc:
+        log.error("%s", exc)
+        return 2
+
+    now = datetime.now(timezone.utc)
+    slot = forced_slot or slot_for(now)
+    pillar = PILLARS[forced_pillar] if forced_pillar else pillar_for(now, slot)
+    log.info(
+        "Slot: %s (%s IST) | pillar: %s (%s) | model: %s | dry_run=%s | approval=%s",
+        slot, SLOT_LABEL[slot], pillar.key, pillar.name, config.model, dry_run, config.require_approval,
+    )
+
+    history = history_mod.load_history(config.history_path)
+    seen = history_mod.seen_urls(history)
+
+    sources = gather_sources(config.tavily_api_key, pillar, seen)
+    if not sources:
+        log.error("No unseen research results found; nothing to post.")
+        return 1
+    log.info("Collected %d sources", len(sources))
+
+    client = anthropic.Anthropic(api_key=config.anthropic_api_key)
+
+    def make_draft(extra_history: list[dict]) -> Draft:
+        return draft_post(
+            client,
+            model=config.model,
+            handle=config.channel_handle,
+            pillar=pillar,
+            sources=sources,
+            history=history + extra_history,
+            now=now,
+        )
+
+    try:
+        draft = make_draft([])
+    except DraftError as exc:
+        log.error("%s", exc)
+        return 1
+
+    if dry_run:
+        print("\n----- DRAFT (dry run, not published) -----\n")
+        print(draft.text)
+        print("\n------------------------------------------")
+        return 0
+
+    tg = Telegram(config.telegram_bot_token)
+    try:
+        if config.require_approval:
+
+            def regenerate(rejected: list[Draft]) -> Draft:
+                return make_draft([{"headline": d.headline, "urls": d.urls} for d in rejected])
+
+            decision, draft = review(
+                tg,
+                config.admin_chat_id,
+                draft,
+                regenerate,
+                deadline=time.monotonic() + config.approval_timeout_min * 60,
+                label=f"{SLOT_LABEL[slot]} IST, {pillar.name}",
+                timeout_min=config.approval_timeout_min,
+            )
+            if decision is Decision.EXPIRED:
+                log.warning("No response within %d min; nothing published.", config.approval_timeout_min)
+                return 0
+            if decision is Decision.SKIPPED:
+                log.info("Skipped by admin: %s", draft.headline)
+                _record(history, now, pillar, slot, draft, "skipped")
+                history_mod.save_history(config.history_path, history)
+                return 0
+
+        message_id = tg.send_message(config.telegram_channel_id, draft.text)
+    except PublishError as exc:
+        log.error("%s", exc)
+        return 1
+    log.info("Published message %s: %s", message_id, draft.headline)
+
+    _record(history, now, pillar, slot, draft, "published")
+    history_mod.save_history(config.history_path, history)
+    return 0
+
+
+if __name__ == "__main__":
+    # Windows consoles default to cp1252, which can't print the post's emoji.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
+    sys.exit(run())
