@@ -60,6 +60,10 @@ class Telegram:
         result = self._call("sendMessage", payload)
         return int(result["message_id"])  # type: ignore[index]
 
+    def get_member_count(self, chat_id: str) -> int:
+        """Number of subscribers of a channel."""
+        return int(self._call("getChatMemberCount", {"chat_id": chat_id}))  # type: ignore[arg-type]
+
     def send_photo(self, chat_id: str, image: bytes, caption: str, reply_markup: dict | None = None) -> int:
         """Send a PNG with an HTML caption (Telegram allows 1024 characters). Returns the message id."""
         payload: dict = {"chat_id": chat_id, "caption": caption, "parse_mode": "HTML"}

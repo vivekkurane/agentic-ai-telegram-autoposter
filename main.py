@@ -10,7 +10,10 @@ from datetime import datetime, timezone
 
 import anthropic
 
+from autopost import growth
 from autopost import history as history_mod
+from autopost.affiliates import DEFAULT_PATH as DEFAULT_AFFILIATES_PATH
+from autopost.affiliates import load_affiliates, with_affiliate
 from autopost.alerts import notify_failure
 from autopost.approval import Decision, review
 from autopost.cheatsheet import MIN_LESSONS, CheatSheetDraft, draft_cheatsheet, week_lessons
@@ -38,7 +41,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate and publish a Telegram post.")
     parser.add_argument("--dry-run", action="store_true", help="Print the post; do not publish or update history.")
     parser.add_argument("--pillar", choices=sorted(PILLARS), help="Override the slot's content pillar.")
-    parser.add_argument("--slot", choices=SLOTS, help="Override the slot (am = 10:00, pm = 19:00 IST).")
+    parser.add_argument("--slot", choices=SLOTS, help="Override the slot (am = 10:00, mid = 14:00, pm = 19:00 IST).")
+    parser.add_argument("--growth-report", action="store_true", help="Print the subscriber growth report and exit.")
     return parser.parse_args()
 
 
@@ -67,6 +71,8 @@ def _record(history: list[dict], now: datetime, pillar: Pillar, slot: str, draft
         entry["try_it"] = draft.try_it
     if pillar.is_poll:
         entry["kind"] = draft.kind  # survey or quiz: the next poll takes the other one
+    if getattr(draft, "affiliate", ""):
+        entry["affiliate"] = draft.affiliate  # keeps links from repeating too soon or twice in a day
     history.append(entry)
 
 
@@ -87,6 +93,15 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
     client = anthropic.Anthropic(api_key=config.anthropic_api_key)
 
     pillar = _resolve_pillar(pillar, history, now)
+    affiliates = load_affiliates(os.getenv("AFFILIATES_PATH", "").strip() or DEFAULT_AFFILIATES_PATH)
+
+    growth_note = ""
+    if not dry_run and config.telegram_bot_token and config.telegram_channel_id:
+        # Best effort: save today's subscriber count before posting, so growth can be compared per post.
+        growth_note = growth.record(
+            Telegram(config.telegram_bot_token), config.telegram_channel_id,
+            os.getenv("SUBSCRIBERS_PATH", "").strip() or growth.DEFAULT_PATH, now, slot, pillar.key,
+        )
 
     if pillar.is_poll:
         # Polls need no web research: Claude writes one from the week's published posts.
@@ -119,6 +134,7 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
             )
             if not dry_run:  # a dry run publishes nothing, and a Telegraph page is public
                 draft = with_notes_page(draft, config.channel_handle)
+            draft = with_affiliate(draft, affiliates, pillar, history + extra_history, now)
             return with_image(draft, pillar, config.channel_handle)
 
     try:
@@ -159,7 +175,7 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
                 draft,
                 regenerate,
                 deadline=time.monotonic() + config.approval_timeout_min * 60,
-                label=f"{SLOT_LABEL[slot]} IST, {pillar.name}",
+                label=f"{SLOT_LABEL[slot]} IST, {pillar.name}" + (f" | {growth_note}" if growth_note else ""),
                 timeout_min=config.approval_timeout_min,
             )
             if decision is Decision.EXPIRED:
@@ -190,6 +206,9 @@ def run() -> int:
         pass
 
     args = parse_args()
+    if args.growth_report:
+        print(growth.report(growth.load_samples(os.getenv("SUBSCRIBERS_PATH", "").strip() or growth.DEFAULT_PATH)))
+        return 0
     dry_run = args.dry_run or _truthy(os.getenv("DRY_RUN"))
     try:
         forced_pillar = _optional_choice(args.pillar, "FORCE_PILLAR", set(PILLARS))

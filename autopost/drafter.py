@@ -50,6 +50,7 @@ class Draft:
     image: bytes | None = None  # the rendered card (PNG), when there is one
     notes_page: NotesPage | None = None  # research posts: the long-form notes, published as a Telegraph page
     notes_url: str = ""  # where that page ended up
+    affiliate: str = ""  # name of the affiliate link added to the caption, if any
 
     def send(self, tg, chat_id: str, reply_markup: dict | None = None) -> int:
         """Send this draft to a chat (the admin for a preview, or the channel). Returns the message id."""

@@ -60,6 +60,35 @@ Runner minutes: a quick tap costs a few minutes per post. If you never tap, each
 for the full timeout, which could exceed the free minutes of a *private* repo (public repos are free).
 Lower `APPROVAL_TIMEOUT_MIN` if that matters.
 
+## Earning: affiliate links
+
+`affiliates.json` (empty by default) lists the programs you have joined. Add real links only from programs
+you have been accepted into:
+
+```json
+[
+  {"name": "Railway", "url": "https://railway.com/?referralCode=YOU", "blurb": "Deploy your agent in minutes",
+   "keywords": ["deploy", "hosting"], "pillars": ["repos", "workflows"]}
+]
+```
+
+- A link is added to a post only when a `keywords` entry appears in it as a whole word (`pillars` is optional).
+- At most one affiliate line a day, the same one not again within 3 days; never on the weekly roundup.
+- It is always labelled `(affiliate link)` and appears in the approval preview, so you can drop it.
+- Only `https://` links are accepted; a bad entry is skipped, never fatal. Point `AFFILIATES_PATH` at another file if needed.
+
+## Growth log
+
+At the start of every real run the channel's subscriber count is saved to `subscribers.csv` (committed with
+`history.json`). The approval preview label shows it, e.g. `12 subscribers (+3 in 24 h)`.
+
+```powershell
+python main.py --growth-report
+```
+
+prints the last 7 days and the average change after each content type, so you can see what to post more of.
+It needs a few weeks of data. `SUBSCRIBERS_PATH` overrides the file location. Logging never blocks a post.
+
 ## Setup
 
 1. Create a bot with `@BotFather`, add it to your channel as an **admin with permission to post**.
