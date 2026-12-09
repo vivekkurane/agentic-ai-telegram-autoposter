@@ -103,19 +103,22 @@ PILLARS: dict[str, Pillar] = {
     ),
 }
 
-SLOTS = ("am", "pm")
-SLOT_LABEL = {"am": "10:00 AM", "pm": "7:00 PM"}  # IST, matches the workflow crons
-PM_START_HOUR_IST = 14  # runs at/after 14:00 IST are the evening slot
+SLOTS = ("am", "mid", "pm")
+SLOT_LABEL = {"am": "10:00 AM", "mid": "2:00 PM", "pm": "7:00 PM"}  # IST, matches the workflow crons
+# A run belongs to the slot whose window its IST hour falls in, so a late cron still lands in its own slot:
+# before 12:00 = morning, 12:00-16:59 = midday, 17:00 onwards = evening.
+MID_START_HOUR_IST = 12
+PM_START_HOUR_IST = 17
 
-# Monday=0 ... Sunday=6 -> (morning pillar, evening pillar)
+# Monday=0 ... Sunday=6 -> (morning pillar, midday pillar, evening pillar); all different within a day.
 SLOT_SCHEDULE = {
-    0: ("repos", "workflows"),
-    1: ("workflows", "repos"),
-    2: ("research", "workflows"),
-    3: ("repos", "research"),
-    4: ("workflows", "repos"),
-    5: ("roundup", "workflows"),
-    6: ("roundup", "poll"),
+    0: ("repos", "research", "workflows"),
+    1: ("workflows", "research", "repos"),
+    2: ("research", "repos", "workflows"),
+    3: ("repos", "workflows", "research"),
+    4: ("workflows", "research", "repos"),
+    5: ("roundup", "repos", "workflows"),
+    6: ("roundup", "research", "poll"),
 }
 
 
@@ -125,9 +128,11 @@ def to_ist(dt: datetime) -> datetime:
 
 def slot_for(dt: datetime) -> str:
     """Which daily slot a run belongs to, from IST time of day (robust to delayed crons)."""
-    return "am" if to_ist(dt).hour < PM_START_HOUR_IST else "pm"
+    hour = to_ist(dt).hour
+    if hour < MID_START_HOUR_IST:
+        return "am"
+    return "mid" if hour < PM_START_HOUR_IST else "pm"
 
 
 def pillar_for(dt: datetime, slot: str = "am") -> Pillar:
-    morning, evening = SLOT_SCHEDULE[to_ist(dt).weekday()]
-    return PILLARS[morning if slot == "am" else evening]
+    return PILLARS[SLOT_SCHEDULE[to_ist(dt).weekday()][SLOTS.index(slot)]]

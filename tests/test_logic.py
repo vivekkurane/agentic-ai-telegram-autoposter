@@ -49,18 +49,36 @@ class PillarTests(unittest.TestCase):
             dt = datetime(2026, 12, 7 + offset, 19, 0, tzinfo=IST)
             self.assertEqual(pillar_for(dt, "pm").key, key, f"offset {offset}")
 
-    def test_evening_differs_from_morning_every_day(self):
-        for weekday, (am, pm) in SLOT_SCHEDULE.items():
+    def test_midday_slot_schedule(self):
+        expected = ["research", "research", "repos", "workflows", "research", "repos", "research"]
+        for offset, key in enumerate(expected):
+            dt = datetime(2026, 12, 7 + offset, 14, 0, tzinfo=IST)
+            self.assertEqual(pillar_for(dt, "mid").key, key, f"offset {offset}")
+
+    def test_three_slots_use_three_different_pillars_every_day(self):
+        for weekday, pillars in SLOT_SCHEDULE.items():
+            self.assertEqual(len(pillars), 3)
+            self.assertEqual(len(set(pillars)), 3, f"weekday {weekday}")
             if weekday in (5, 6):
-                self.assertEqual(am, "roundup")  # roundup is morning-only, never twice a day
-            self.assertNotEqual(am, pm, f"weekday {weekday}")
+                self.assertEqual(pillars[0], "roundup")  # the weekend digest is a morning post only
+
+    def test_each_regular_pillar_runs_six_times_a_week(self):
+        counts: dict[str, int] = {}
+        for pillars in SLOT_SCHEDULE.values():
+            for key in pillars:
+                counts[key] = counts.get(key, 0) + 1
+        for key in ("repos", "workflows", "research"):
+            self.assertEqual(counts[key], 6, key)
 
     def test_slot_from_ist_time_of_day(self):
         self.assertEqual(slot_for(datetime(2026, 12, 7, 10, 0, tzinfo=IST)), "am")
-        self.assertEqual(slot_for(datetime(2026, 12, 7, 13, 59, tzinfo=IST)), "am")
-        self.assertEqual(slot_for(datetime(2026, 12, 7, 14, 0, tzinfo=IST)), "pm")
-        # The workflow crons: 04:30 UTC = 10:00 IST, 13:30 UTC = 19:00 IST.
+        self.assertEqual(slot_for(datetime(2026, 12, 7, 11, 59, tzinfo=IST)), "am")
+        self.assertEqual(slot_for(datetime(2026, 12, 7, 12, 0, tzinfo=IST)), "mid")
+        self.assertEqual(slot_for(datetime(2026, 12, 7, 16, 59, tzinfo=IST)), "mid")
+        self.assertEqual(slot_for(datetime(2026, 12, 7, 17, 0, tzinfo=IST)), "pm")
+        # The workflow crons: 04:30 UTC = 10:00 IST, 08:30 UTC = 14:00 IST, 13:30 UTC = 19:00 IST.
         self.assertEqual(slot_for(datetime(2026, 12, 7, 4, 30, tzinfo=timezone.utc)), "am")
+        self.assertEqual(slot_for(datetime(2026, 12, 7, 8, 30, tzinfo=timezone.utc)), "mid")
         self.assertEqual(slot_for(datetime(2026, 12, 7, 13, 30, tzinfo=timezone.utc)), "pm")
 
 

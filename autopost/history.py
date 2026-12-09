@@ -6,7 +6,8 @@ import tempfile
 
 from .urls import normalize_url
 
-HISTORY_LIMIT = 50
+# Three posts a day: 120 entries is about 40 days of URLs to avoid repeating.
+HISTORY_LIMIT = 120
 
 
 def load_history(path: str) -> list[dict]:

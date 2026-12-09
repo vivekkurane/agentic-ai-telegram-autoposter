@@ -4,6 +4,8 @@ on:
   schedule:
     # 10:00 AM IST = 04:30 UTC (morning slot)
     - cron: "30 4 * * *"
+    # 2:00 PM IST = 08:30 UTC (midday slot)
+    - cron: "30 8 * * *"
     # 7:00 PM IST = 13:30 UTC (evening slot)
     - cron: "30 13 * * *"
   workflow_dispatch:
@@ -16,7 +18,7 @@ on:
         description: "Override the slot (auto picks by IST time of day)"
         type: choice
         default: auto
-        options: [auto, am, pm]
+        options: [auto, am, mid, pm]
       pillar:
         description: "Override the slot's content pillar"
         type: choice
