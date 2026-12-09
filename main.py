@@ -12,7 +12,7 @@ import anthropic
 
 from autopost import growth
 from autopost import history as history_mod
-from autopost import instagram, starthere
+from autopost import instagram, sharing, starthere
 from autopost.affiliates import DEFAULT_PATH as DEFAULT_AFFILIATES_PATH
 from autopost.affiliates import load_affiliates, with_affiliate
 from autopost.alerts import notify_failure
@@ -49,6 +49,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--slot", choices=SLOTS, help="Override the slot (am = 10:00, mid = 14:00, pm = 19:00 IST).")
     parser.add_argument("--start-here", action="store_true", help="Preview the pinned welcome post in the admin chat.")
     parser.add_argument("--publish", action="store_true", help="With --start-here: post it to the channel and pin it.")
+    parser.add_argument("--sharing-kit", action="store_true", help="Send LinkedIn / X / Reddit posts about this week's best lesson to the admin.")
     parser.add_argument("--growth-report", action="store_true", help="Print the subscriber growth report and exit.")
     return parser.parse_args()
 
@@ -211,7 +212,40 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
             tg, config.admin_chat_id, draft, pillar.key,
             os.getenv("INSTAGRAM_HANDLE", "").strip().lstrip("@") or instagram.DEFAULT_HANDLE,
         )
+    if to_ist(now).weekday() == 6 and slot == "am" and config.admin_chat_id and not _is_off(os.getenv("SHARING_KIT")):
+        _send_sharing_kit(client, tg, config, history, now)  # once a week, with the cheat sheet
     return 0
+
+
+def _send_sharing_kit(client, tg: Telegram, config: Config, history: list[dict], now: datetime) -> bool:
+    """LinkedIn / X / Reddit posts about the week's best lesson, sent to the admin. Best effort."""
+    try:
+        kit = sharing.draft_sharing(
+            client, model=config.model, lessons=sharing.candidates(history, now), now=now,
+            channel_url=f"https://t.me/{config.channel_handle.lstrip('@')}",
+        )
+        sharing.send_kit(tg, config.admin_chat_id, kit)
+    except Exception as exc:  # never costs a post: the channel post is already out
+        log.warning("Could not make the sharing kit: %s", exc)
+        return False
+    return True
+
+
+def _sharing_kit_command() -> int:
+    try:
+        config = load_config(False)
+    except ConfigError as exc:
+        log.error("%s", exc)
+        return 2
+    if not config.admin_chat_id:
+        log.error("Missing required environment variable: ADMIN_CHAT_ID")
+        return 2
+    ok = _send_sharing_kit(
+        anthropic.Anthropic(api_key=config.anthropic_api_key), Telegram(config.telegram_bot_token), config,
+        history_mod.load_history(config.history_path), datetime.now(timezone.utc),
+    )
+    print("Sharing kit sent to the admin chat." if ok else "No sharing kit made (see the log above).")
+    return 0 if ok else 1
 
 
 def _start_here(publish: bool) -> int:
@@ -248,6 +282,8 @@ def run() -> int:
     args = parse_args()
     if args.start_here:
         return _start_here(args.publish)
+    if args.sharing_kit:
+        return _sharing_kit_command()
     if args.growth_report:
         print(growth.report(growth.load_samples(os.getenv("SUBSCRIBERS_PATH", "").strip() or growth.DEFAULT_PATH)))
         return 0

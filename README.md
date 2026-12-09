@@ -77,6 +77,24 @@ you have been accepted into:
 - It is always labelled `(affiliate link)` and appears in the approval preview, so you can drop it.
 - Only `https://` links are accepted; a bad entry is skipped, never fatal. Point `AFFILIATES_PATH` at another file if needed.
 
+## Sharing kit (LinkedIn, X, Reddit)
+
+Every Sunday after the 10:00 AM post, and on demand, the bot picks the week's most practical topic post and
+sends the admin chat ready-to-paste posts about it, one tap-to-copy block per platform:
+
+```powershell
+python main.py --sharing-kit
+```
+
+- It is written only from lessons the channel already published, so it adds no new claims.
+- Each post teaches the lesson on its own and mentions the channel once, at the end. The links are added
+  by code (the X post leaves room for the 23 characters X counts for a link).
+- Reddit: the message names suggested subreddits for the topic and a final self-promotion line. Read the
+  subreddit's rules first and delete that line where it is not allowed.
+- Attach the matching card from the Instagram kit when posting on LinkedIn or X.
+- It needs at least two topic posts (tool, workflow or research) in the last 7 days. `SHARING_KIT=false`
+  turns the Sunday automatic kit off.
+
 ## Pinned "Start here" post
 
 A fixed welcome post (what the channel gives, the schedule, how to get the most from it, the Instagram link).
