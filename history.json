@@ -110,5 +110,59 @@
         "Safe"
       ]
     }
+  },
+  {
+    "date": "2026-12-09",
+    "slot": "pm",
+    "pillar": "workflows",
+    "headline": "Evaluate Agentic RAG on Three Layers, Not One Score",
+    "urls": [
+      "https://agnost.ai/blog/how-to-evaluate-agentic-rag"
+    ],
+    "status": "published",
+    "notes": [
+      "Retrieval: context precision, context recall, plus MRR and nDCG when documents are labeled.",
+      "Agent layer: check query planning, retrieve-or-answer choice, multi-hop completeness, and tool choice.",
+      "Include no-answer cases and stale versus current sources; freeze a corpus snapshot."
+    ],
+    "try_it": "Pull 20 real user questions, label the right document IDs for each, and compute recall@k in code.",
+    "card": {
+      "title": "Evaluate Agentic RAG in Three Layers",
+      "subtitle": "Score retrieval, answers, and agent decisions separately so you know what to fix",
+      "points": [
+        {
+          "head": "Build a golden set",
+          "body": "Use real questions, weight toward confirmed failures, freeze a corpus snapshot.",
+          "icon": "fact_check"
+        },
+        {
+          "head": "Score retrieval by code",
+          "body": "Label document IDs per case; compute recall@k, MRR and nDCG in code.",
+          "icon": "manage_search"
+        },
+        {
+          "head": "Score answers and agent",
+          "body": "Judge faithfulness; check tool names and arguments by code; count search steps.",
+          "icon": "rule"
+        },
+        {
+          "head": "Run it on every change",
+          "body": "Treat each prompt, model or retriever change as an experiment; run in CI.",
+          "icon": "sync"
+        }
+      ],
+      "code": [],
+      "flow": [
+        "Golden set",
+        "Retrieval",
+        "Generation",
+        "Agent decisions",
+        "CI"
+      ],
+      "highlight": [
+        "Agentic RAG",
+        "Three Layers"
+      ]
+    }
   }
 ]
