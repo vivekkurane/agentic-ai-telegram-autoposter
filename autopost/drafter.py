@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 import anthropic
 
 from . import history as history_mod
 from .caption import build_caption, parse_post, spec_issues
-from .card import CardSpec
+from .card import CardSpec, label_text, render_card
 from .pillars import Pillar, to_ist
 from .research import Source
 from .urls import normalize_url
@@ -50,7 +50,21 @@ class Draft:
 
     def send(self, tg, chat_id: str, reply_markup: dict | None = None) -> int:
         """Send this draft to a chat (the admin for a preview, or the channel). Returns the message id."""
+        if self.image:
+            return tg.send_photo(chat_id, self.image, self.text, reply_markup)
         return tg.send_message(chat_id, self.text, reply_markup)
+
+
+def with_image(draft: Draft, pillar: Pillar, handle: str) -> Draft:
+    """Attach the rendered info card. If it cannot be drawn the post goes out as text, never lost."""
+    if draft.card is None:
+        return draft
+    try:
+        image = render_card(draft.card, tag=label_text(pillar.label), pillar_key=pillar.key, handle=handle)
+    except Exception as exc:  # a missing font or odd text must not cost a post
+        log.warning("Info card could not be drawn (%s); the post will be text only.", exc)
+        return draft
+    return replace(draft, image=image)
 
 
 def build_system_prompt(handle: str) -> str:
@@ -85,7 +99,7 @@ STANDARD_SPEC = """REPLY FORMAT: one JSON object with exactly these fields.
   "card": {
     "title": "at most 55 characters",
     "subtitle": "one line, at most 100 characters",
-    "points": [{"head": "at most 28 characters", "body": "at most 100 characters"}],
+    "points": [{"head": "at most 28 characters, no numbering", "body": "at most 90 characters"}],
     "code": ["optional command or code line copied from the material"]
   }
 }
@@ -96,8 +110,8 @@ Field rules:
   research material. Otherwise use "prompt" (a short prompt to paste into an AI tool) or "action" (one concrete
   step, at most 20 words). Use null if nothing honest fits. Never invent flags, package names or commands.
 - hashtags: 2 or 3, CamelCase, no spaces (for example "#AIAgents", "#MCP").
-- card: the visual notes that go deeper than the caption. 3 to 5 points that explain how it works or the steps to
-  use it, in order. Do not repeat the bullets word for word. "code" holds at most 4 lines of at most 56 characters,
+- card: the visual notes that go deeper than the caption. 3 or 4 points that explain how it works or the steps to
+  use it, in order. Do not repeat the bullets word for word. "code" holds at most 3 lines of at most 56 characters,
   copied from the material, or an empty list."""
 
 ROUNDUP_SPEC = """REPLY FORMAT: one JSON object with exactly these fields.

@@ -18,6 +18,8 @@ RESULTS_PER_SEARCH = 8
 # Errors that mean "this key can't serve requests right now" (bad key, quota or rate limit, plan
 # limit). Anything else (bad request, timeout, network) would fail the same way on another key.
 KEY_ERRORS = (InvalidAPIKeyError, MissingAPIKeyError, UsageLimitExceededError, ForbiddenError)
+# Social feeds are never a primary source for a teaching post (a general search once returned an Instagram post).
+EXCLUDED_DOMAINS = ("instagram.com", "facebook.com", "tiktok.com", "pinterest.com")
 
 
 @dataclass(frozen=True)
@@ -78,6 +80,8 @@ def _run_search(pool: KeyPool, search: Search, pillar: Pillar, window: int) -> l
         kwargs["time_range"] = _time_range(window)
     if search.domains:
         kwargs["include_domains"] = list(search.domains)
+    else:
+        kwargs["exclude_domains"] = list(EXCLUDED_DOMAINS)
     return pool.search(**kwargs).get("results", [])
 
 

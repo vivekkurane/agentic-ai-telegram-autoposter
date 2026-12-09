@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import time
 
@@ -21,11 +22,16 @@ class Telegram:
     def __init__(self, token: str):
         self._token = token
 
-    def _call(self, method: str, payload: dict, http_timeout: float = 30) -> object:
+    def _call(self, method: str, payload: dict, http_timeout: float = 30, files: dict | None = None) -> object:
         url = API_URL.format(token=self._token, method=method)
         for attempt in (1, 2):
             try:
-                resp = requests.post(url, json=payload, timeout=http_timeout)
+                if files:
+                    # Uploads are multipart forms, so structured values (keyboards) travel as JSON strings.
+                    form = {k: json.dumps(v) if isinstance(v, (dict, list)) else v for k, v in payload.items()}
+                    resp = requests.post(url, data=form, files=files, timeout=max(http_timeout, 60))
+                else:
+                    resp = requests.post(url, json=payload, timeout=http_timeout)
             except requests.RequestException as exc:
                 # Never include the URL: it contains the bot token.
                 raise PublishError(f"Telegram {method} request failed: {type(exc).__name__}") from None
@@ -52,6 +58,14 @@ class Telegram:
         if reply_markup:
             payload["reply_markup"] = reply_markup
         result = self._call("sendMessage", payload)
+        return int(result["message_id"])  # type: ignore[index]
+
+    def send_photo(self, chat_id: str, image: bytes, caption: str, reply_markup: dict | None = None) -> int:
+        """Send a PNG with an HTML caption (Telegram allows 1024 characters). Returns the message id."""
+        payload: dict = {"chat_id": chat_id, "caption": caption, "parse_mode": "HTML"}
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
+        result = self._call("sendPhoto", payload, files={"photo": ("card.png", image, "image/png")})
         return int(result["message_id"])  # type: ignore[index]
 
     def send_poll(self, chat_id: str, question: str, options: list[str], reply_markup: dict | None = None) -> int:

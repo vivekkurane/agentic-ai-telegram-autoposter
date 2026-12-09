@@ -16,7 +16,7 @@ from .validate import footer_for
 
 DEFAULT_EMOJI = "🚀"
 MAX_HASHTAGS = 3
-BULLET_MAX_WORDS = 20
+BULLET_MAX_WORDS = 16  # the prompt asks for 14; more than this wraps to several lines on a phone
 TRY_IT_KINDS = ("command", "prompt", "action")
 URL_RE = re.compile(r"https?://[^\s\"'<>]+")
 NUMBER_EMOJI = ("1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣")

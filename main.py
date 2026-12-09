@@ -14,13 +14,15 @@ from autopost import history as history_mod
 from autopost.alerts import notify_failure
 from autopost.approval import Decision, review
 from autopost.config import Config, ConfigError, load_config
-from autopost.drafter import Draft, DraftError, draft_post
+from autopost.drafter import Draft, DraftError, draft_post, with_image
 from autopost.pillars import PILLARS, SLOT_LABEL, SLOTS, Pillar, pillar_for, slot_for, to_ist
 from autopost.poll import PollDraft, draft_poll
 from autopost.publisher import PublishError, Telegram
 from autopost.research import gather_sources
 
 log = logging.getLogger("autopost")
+
+PREVIEW_DIR = "preview"  # dry runs save the info card here (git-ignored)
 
 
 class RunFailed(RuntimeError):
@@ -83,7 +85,7 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
         log.info("Collected %d sources", len(sources))
 
         def make_draft(extra_history: list[dict]) -> Draft | PollDraft:
-            return draft_post(
+            draft = draft_post(
                 client,
                 model=config.model,
                 handle=config.channel_handle,
@@ -92,6 +94,7 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
                 history=history + extra_history,
                 now=now,
             )
+            return with_image(draft, pillar, config.channel_handle)
 
     try:
         draft = make_draft([])
@@ -102,6 +105,15 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
         print("\n----- DRAFT (dry run, not published) -----\n")
         print(draft.text)
         print("\n------------------------------------------")
+        image = getattr(draft, "image", None)
+        if image:
+            os.makedirs(PREVIEW_DIR, exist_ok=True)
+            path = os.path.join(PREVIEW_DIR, f"{pillar.key}-{slot}.png")
+            with open(path, "wb") as fh:
+                fh.write(image)
+            print(f"Info card saved to {path}")
+        elif isinstance(draft, Draft):
+            print("No info card (post would go out as text only).")
         return 0
 
     tg = Telegram(config.telegram_bot_token)

@@ -1,13 +1,17 @@
-"""The info card shown above a post: its content model and limits (rendering is added separately)."""
+"""The info card shown above a post: its content model, limits, and the Pillow renderer."""
 from __future__ import annotations
 
+import io
+import os
 import re
+import unicodedata
 from dataclasses import dataclass
+from functools import lru_cache
 
 TITLE_MAX, SUBTITLE_MAX = 60, 110
-HEAD_MAX, BODY_MAX = 32, 110
-POINTS_MIN, POINTS_MAX = 3, 5
-CODE_LINES_MAX, CODE_WIDTH_MAX = 4, 56
+HEAD_MAX, BODY_MAX = 30, 95
+POINTS_MIN, POINTS_MAX = 3, 5  # posts ask for 3-4 (readable on a phone); the roundup card has 5
+CODE_LINES_MAX, CODE_WIDTH_MAX = 3, 56
 
 
 class CardError(ValueError):
@@ -57,7 +61,8 @@ def parse_card(data: object) -> tuple[CardSpec | None, list[str]]:
         issues.append("Card 'points' must be a list.")
         raw_points = []
     for raw in raw_points:
-        head = squash(raw.get("head")) if isinstance(raw, dict) else ""
+        # The card numbers its points itself, so a "1." the model adds would show twice.
+        head = re.sub(r"^\d+\s*[.):-]\s*", "", squash(raw.get("head"))) if isinstance(raw, dict) else ""
         body = squash(raw.get("body")) if isinstance(raw, dict) else ""
         if not head or not body:
             issues.append("Every card point needs a 'head' and a 'body'.")
@@ -93,3 +98,198 @@ def card_from_items(headline: str, intro: str, items: list[tuple[str, str]]) -> 
         subtitle=truncate(intro, SUBTITLE_MAX),
         points=tuple(Point(truncate(name, HEAD_MAX), truncate(why, BODY_MAX)) for name, why in items[:POINTS_MAX]),
     )
+
+
+# --------------------------------------------------------------------------------------------------
+# Rendering. Pillow is imported inside the functions, so the content model above works without it.
+
+WIDTH, HEIGHT, MARGIN = 1080, 1350, 72
+FONT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "fonts")
+SANS, MONO = "IBMPlexSans.ttf", "JetBrainsMono.ttf"
+# Accent colour per pillar; everything else is shared so the channel looks consistent.
+ACCENTS = {
+    "repos": (56, 189, 248),
+    "workflows": (167, 139, 250),
+    "research": (52, 211, 153),
+    "roundup": (251, 191, 36),
+    "cheatsheet": (244, 114, 182),
+}
+DEFAULT_ACCENT = (56, 189, 248)
+BG_TOP, BG_BOTTOM = (11, 16, 32), (22, 30, 58)
+WHITE, MUTED, SOFT = (248, 250, 252), (148, 163, 184), (203, 213, 225)
+PANEL, CODE_BG, CODE_TEXT = (30, 41, 59), (8, 12, 24), (226, 232, 240)
+# Largest first: short content is drawn big, long content shrinks until it fits.
+SCALES = (1.12, 1.0, 0.92, 0.85, 0.78, 0.7, 0.64)
+FOOTER_HEIGHT = 96
+
+
+@lru_cache(maxsize=64)
+def _font(filename: str, size: int, weight: int):
+    from PIL import ImageFont
+
+    try:
+        font = ImageFont.truetype(os.path.join(FONT_DIR, filename), size)
+    except OSError as exc:
+        raise CardError(f"font file missing or unreadable: {filename}") from exc
+    try:
+        axes = font.get_variation_axes()
+        font.set_variation_by_axes([weight if axis["name"] == b"Weight" else axis["default"] for axis in axes])
+    except (OSError, AttributeError):  # a static font has nothing to set
+        pass
+    return font
+
+
+def drawable_text(text: str) -> str:
+    """Drop what the bundled fonts cannot draw (emoji, symbols, invisible joiners); keep everything else."""
+    kept = []
+    for ch in unicodedata.normalize("NFC", text):
+        code = ord(ch)
+        if code > 0xFFFF or 0x2600 <= code <= 0x27BF or 0xFE00 <= code <= 0xFE0F or code in (0x200B, 0x200D, 0x20E3):
+            continue
+        kept.append(ch)
+    return re.sub(r"\s+", " ", "".join(kept)).strip()
+
+
+def label_text(label: str) -> str:
+    """A category label without its leading emoji, for the card's pill."""
+    return drawable_text(label)
+
+
+def _wrap(draw, text: str, font, max_width: int) -> list[str]:
+    lines: list[str] = []
+    line = ""
+    for word in text.split():
+        trial = f"{line} {word}".strip()
+        if draw.textlength(trial, font=font) <= max_width:
+            line = trial
+            continue
+        if line:
+            lines.append(line)
+        while len(word) > 1 and draw.textlength(word, font=font) > max_width:  # an over-long word: split it
+            cut = len(word) - 1
+            while cut > 1 and draw.textlength(word[:cut], font=font) > max_width:
+                cut -= 1
+            lines.append(word[:cut])
+            word = word[cut:]
+        line = word
+    if line:
+        lines.append(line)
+    return lines
+
+
+@lru_cache(maxsize=8)
+def _background(accent: tuple):
+    """The gradient with a soft glow in the accent colour. Cached; callers copy it before drawing."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    image = Image.new("RGB", (WIDTH, HEIGHT), BG_TOP)
+    draw = ImageDraw.Draw(image)
+    for y in range(HEIGHT):
+        t = y / (HEIGHT - 1)
+        draw.line([(0, y), (WIDTH, y)], fill=tuple(round(a + (b - a) * t) for a, b in zip(BG_TOP, BG_BOTTOM)))
+    glow = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse((WIDTH - 420, -260, WIDTH + 260, 420), fill=accent + (70,))
+    glow = glow.filter(ImageFilter.GaussianBlur(120))
+    return Image.alpha_composite(image.convert("RGBA"), glow).convert("RGB")
+
+
+def _compose(card: CardSpec, tag: str, accent: tuple, handle: str, scale: float, base):
+    """Draw the card at one scale. Returns (image, y where the content ends, y limit)."""
+    from PIL import ImageDraw
+
+    image = base.copy()
+    draw = ImageDraw.Draw(image)
+    width = WIDTH - 2 * MARGIN
+    limit = HEIGHT - MARGIN - FOOTER_HEIGHT
+
+    def size(n: float) -> int:
+        return max(12, round(n * scale))
+
+    # Category pill
+    tag_font = _font(SANS, 26, 600)
+    tag_text = label_text(tag).upper()
+    pill_w = round(draw.textlength(tag_text, font=tag_font)) + 48
+    pill_fill = tuple(c // 4 + 8 for c in accent)
+    draw.rounded_rectangle((MARGIN, MARGIN, MARGIN + pill_w, MARGIN + 56), radius=28, fill=pill_fill)
+    draw.text((MARGIN + 24, MARGIN + 28), tag_text, font=tag_font, fill=accent, anchor="lm")
+    y = MARGIN + 56 + 48
+
+    # Title (at most 3 lines)
+    title_font = _font(SANS, size(80), 700)
+    title_lines = _wrap(draw, drawable_text(card.title), title_font, width)
+    if len(title_lines) > 3:
+        return image, limit + 1, limit
+    for line in title_lines:
+        draw.text((MARGIN, y), line, font=title_font, fill=WHITE)
+        y += round(title_font.size * 1.14)
+    y += 14
+
+    # Subtitle (at most 2 lines)
+    if card.subtitle:
+        sub_font = _font(SANS, size(36), 400)
+        sub_lines = _wrap(draw, drawable_text(card.subtitle), sub_font, width)
+        if len(sub_lines) > 2:
+            return image, limit + 1, limit
+        for line in sub_lines:
+            draw.text((MARGIN, y), line, font=sub_font, fill=MUTED)
+            y += round(sub_font.size * 1.35)
+        y += 8
+    draw.rounded_rectangle((MARGIN, y + 14, MARGIN + 120, y + 19), radius=3, fill=accent)
+    y += 19 + 48
+
+    # Numbered points
+    bullet = size(60)
+    text_x = MARGIN + bullet + 28
+    head_font, body_font = _font(SANS, size(40), 600), _font(SANS, size(31), 400)
+    number_font = _font(SANS, size(34), 700)
+    for number, point in enumerate(card.points, 1):
+        head_lines = _wrap(draw, drawable_text(point.head), head_font, WIDTH - MARGIN - text_x)
+        body_lines = _wrap(draw, drawable_text(point.body), body_font, WIDTH - MARGIN - text_x)
+        top = y
+        draw.ellipse((MARGIN, top, MARGIN + bullet, top + bullet), fill=accent)
+        draw.text((MARGIN + bullet / 2, top + bullet / 2), str(number), font=number_font, fill=BG_TOP, anchor="mm")
+        for line in head_lines:
+            draw.text((text_x, y), line, font=head_font, fill=WHITE)
+            y += round(head_font.size * 1.2)
+        y += 6
+        for line in body_lines:
+            draw.text((text_x, y), line, font=body_font, fill=SOFT)
+            y += round(body_font.size * 1.38)
+        y = max(y, top + bullet) + round(34 * scale)
+
+    # Command / code block
+    if card.code:
+        code_font = _font(MONO, min(26, size(26)), 400)  # 56 characters must fit on one line
+        line_h = round(code_font.size * 1.55)
+        panel_h = 2 * 30 + len(card.code) * line_h
+        draw.rounded_rectangle((MARGIN, y, WIDTH - MARGIN, y + panel_h), radius=22, fill=CODE_BG, outline=PANEL, width=2)
+        draw.rounded_rectangle((MARGIN, y + 22, MARGIN + 6, y + panel_h - 22), radius=3, fill=accent)
+        for i, line in enumerate(card.code):
+            draw.text((MARGIN + 34, y + 30 + i * line_h), line, font=code_font, fill=CODE_TEXT)
+        y += panel_h
+
+    # Footer
+    foot_y = HEIGHT - MARGIN
+    rule_y = foot_y - FOOTER_HEIGHT + 24
+    draw.line([(MARGIN, rule_y), (WIDTH - MARGIN, rule_y)], fill=PANEL, width=2)
+    draw.text((MARGIN, foot_y - 20), handle, font=_font(SANS, 34, 700), fill=accent, anchor="ls")
+    draw.text((WIDTH - MARGIN, foot_y - 20), "Save  |  Forward to an AI builder", font=_font(SANS, 26, 400), fill=MUTED, anchor="rs")
+    return image, y, limit
+
+
+def render_card(card: CardSpec, *, tag: str, pillar_key: str, handle: str) -> bytes:
+    """Draw the info card and return it as PNG bytes. Raises CardError when it cannot be drawn."""
+    try:
+        import PIL  # noqa: F401
+    except ImportError as exc:
+        raise CardError("Pillow is not installed") from exc
+
+    accent = ACCENTS.get(pillar_key, DEFAULT_ACCENT)
+    base = _background(accent)
+    for scale in SCALES:
+        image, end_y, limit = _compose(card, tag, accent, handle, scale, base)
+        if end_y <= limit:
+            buffer = io.BytesIO()
+            image.save(buffer, "PNG", optimize=True)
+            return buffer.getvalue()
+    raise CardError("the card text does not fit on the card")
