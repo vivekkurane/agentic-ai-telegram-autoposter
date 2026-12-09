@@ -146,6 +146,8 @@ ACCENTS = {
     "research": (52, 211, 153),
     "roundup": (251, 191, 36),
     "cheatsheet": (244, 114, 182),
+    "interview": (251, 146, 60),
+    "studynotes": (45, 212, 191),
 }
 DEFAULT_ACCENT = (56, 189, 248)
 BG_TOP, BG_BOTTOM = (11, 16, 32), (22, 30, 58)

@@ -24,6 +24,8 @@ PILLAR_TAGS = {
     "research": ("#AIResearch", "#Tech"),
     "roundup": ("#AINews", "#LearnAI"),
     "cheatsheet": ("#LearnAI", "#CheatSheet"),
+    "interview": ("#InterviewPrep", "#AIInterview"),
+    "studynotes": ("#LearnAI", "#StudyNotes"),
 }
 LINK_LINE_STARTS = ("🔗", "📖", "🤝", "📲")  # source / notes / affiliate links and the Telegram footer
 TAG_RE = re.compile(r"<[^>]+>")

@@ -13,11 +13,11 @@ channel → `history.json` updated (including what the post taught).
 | Day | 10:00 AM IST | 2:00 PM IST | 7:00 PM IST |
 |---|---|---|---|
 | Mon | Trending open-source repos | Deep-dive research | Agentic workflows & prompts |
-| Tue | Agentic workflows & prompts | Deep-dive research | Trending open-source repos |
-| Wed | Deep-dive research | Trending open-source repos | Agentic workflows & prompts |
-| Thu | Trending open-source repos | Agentic workflows & prompts | Deep-dive research |
-| Fri | Agentic workflows & prompts | Deep-dive research | Trending open-source repos |
-| Sat | Weekly Top 5 roundup | Trending open-source repos | Agentic workflows & prompts |
+| Tue | Agentic workflows & prompts | Deep-dive research | **Interview prep** |
+| Wed | Deep-dive research | Trending open-source repos | **Study notes** |
+| Thu | Trending open-source repos | Agentic workflows & prompts | **Interview prep** |
+| Fri | Agentic workflows & prompts | Deep-dive research | **Study notes** |
+| Sat | Weekly Top 5 roundup | Trending open-source repos | **Interview prep** |
 | Sun | **Weekly cheat sheet** | Deep-dive research | **Weekly poll** (survey / quiz) |
 
 ## What a post looks like
@@ -38,6 +38,19 @@ Every regular post is a photo: a branded **info card** (1080×1350) plus a short
 **Sunday 10:00 AM: weekly cheat sheet.** A swipeable album of 4–6 cards that recaps the week, written only
 from the lessons saved in `history.json` (no web research, so it cannot add facts the channel never
 published). With fewer than four lessons that week, the slot posts the roundup instead.
+
+**Interview prep and study notes (evening slots).** Swipeable albums of 3-5 cards, written only from the
+lessons the channel already published in the last 14 days (no web research, so no new claims).
+
+- **Interview prep:** each card is one interview question with a model answer outline (direct answer, how it
+  works, trade-off) and a likely follow-up question.
+- **Study notes:** goes deep on one theme (for example RAG evaluation): what it is, how it works, a worked
+  example, common mistakes, what to try today.
+- They look back at their own earlier sets, so a question or theme is not repeated.
+- With fewer than 3 lessons lately, the slot posts a normal researched post instead (workflows for interview
+  prep, research for study notes), so a slot is never lost. Run one any time with `--pillar interview` or
+  `--pillar studynotes`.
+- Both go through the same Approve / Regenerate / Skip preview, and the Instagram kit sends the cards as a carousel.
 
 **Sunday 7:00 PM: weekly poll.** Alternates week by week: a one-tap builder **survey**, then a **quiz** with
 one right answer (shuffled) and a short explanation shown after voting. Quizzes are built from the week's

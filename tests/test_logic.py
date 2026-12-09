@@ -44,7 +44,7 @@ class PillarTests(unittest.TestCase):
         self.assertEqual(pillar_for(dt).key, "repos")
 
     def test_evening_slot_schedule(self):
-        expected = ["workflows", "repos", "workflows", "research", "repos", "workflows", "poll"]
+        expected = ["workflows", "interview", "studynotes", "interview", "studynotes", "interview", "poll"]
         for offset, key in enumerate(expected):
             dt = datetime(2026, 12, 7 + offset, 19, 0, tzinfo=IST)
             self.assertEqual(pillar_for(dt, "pm").key, key, f"offset {offset}")
@@ -62,13 +62,12 @@ class PillarTests(unittest.TestCase):
             if weekday in (5, 6):  # the weekend recap is a morning post only
                 self.assertEqual(pillars[0], "roundup" if weekday == 5 else "cheatsheet")
 
-    def test_each_regular_pillar_runs_six_times_a_week(self):
+    def test_researched_pillars_run_four_or_five_times_a_week(self):
         counts: dict[str, int] = {}
         for pillars in SLOT_SCHEDULE.values():
             for key in pillars:
                 counts[key] = counts.get(key, 0) + 1
-        for key in ("repos", "workflows", "research"):
-            self.assertEqual(counts[key], 6, key)
+        self.assertEqual({k: counts[k] for k in ("repos", "workflows", "research")}, {"repos": 4, "workflows": 4, "research": 5})
 
     def test_slot_from_ist_time_of_day(self):
         self.assertEqual(slot_for(datetime(2026, 12, 7, 10, 0, tzinfo=IST)), "am")

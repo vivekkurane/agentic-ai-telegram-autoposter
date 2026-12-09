@@ -29,7 +29,7 @@ class Pillar:
     is_poll: bool = False
     # Category line shown under the headline of every post of this pillar.
     label: str = ""
-    # The weekly cheat sheet: a swipeable album of cards built from the week's own posts, no research.
+    # Cheat sheet, interview prep, study notes: swipeable albums of cards built from the channel's own lessons, no research.
     is_album: bool = False
     # Posts of this pillar also get a long-form notes page (a Telegraph article) linked from the caption.
     has_notes: bool = False
@@ -114,6 +114,26 @@ PILLARS: dict[str, Pillar] = {
         windows_days=(),
         is_album=True,
     ),
+    "interview": Pillar(
+        key="interview",
+        name="Interview Prep",
+        label="🎯 Interview prep",
+        angle="A swipeable set of interview questions with model answers, built from what the channel taught.",
+        searches=(),
+        topic="general",
+        windows_days=(),
+        is_album=True,
+    ),
+    "studynotes": Pillar(
+        key="studynotes",
+        name="Study Notes",
+        label="📖 Study notes",
+        angle="A swipeable set of study notes that goes deep on one theme from what the channel taught.",
+        searches=(),
+        topic="general",
+        windows_days=(),
+        is_album=True,
+    ),
     "poll": Pillar(
         key="poll",
         name="Weekly Builder Poll",
@@ -135,11 +155,11 @@ PM_START_HOUR_IST = 17
 # Monday=0 ... Sunday=6 -> (morning pillar, midday pillar, evening pillar); all different within a day.
 SLOT_SCHEDULE = {
     0: ("repos", "research", "workflows"),
-    1: ("workflows", "research", "repos"),
-    2: ("research", "repos", "workflows"),
-    3: ("repos", "workflows", "research"),
-    4: ("workflows", "research", "repos"),
-    5: ("roundup", "repos", "workflows"),
+    1: ("workflows", "research", "interview"),
+    2: ("research", "repos", "studynotes"),
+    3: ("repos", "workflows", "interview"),
+    4: ("workflows", "research", "studynotes"),
+    5: ("roundup", "repos", "interview"),
     6: ("cheatsheet", "research", "poll"),
 }
 

@@ -103,7 +103,7 @@ def recent_posts(history: list[dict], now: datetime, days: int = LOOKBACK_DAYS) 
         for e in history
         if e.get("headline")
         and e.get("status", "published") == "published"
-        and e.get("pillar") not in ("poll", "cheatsheet")
+        and e.get("pillar") not in ("poll", "cheatsheet", "interview", "studynotes")
         and e.get("date", "") >= cutoff
     ]
 

@@ -19,7 +19,7 @@ flowchart TD
     MAIN --> KIND{"Pillar type"}
 
     KIND -->|"repos / workflows / research / roundup"| RES["Tavily research<br/>unseen URLs only, backup key"]
-    KIND -->|"Sunday am"| CHEAT["Cheat sheet<br/>from week's lessons"]
+    KIND -->|"Sunday am, evening slots"| CHEAT["Cheat sheet, interview prep,<br/>study notes from saved lessons"]
     KIND -->|"Sunday pm"| POLL["Poll: survey or quiz"]
 
     RES --> DRAFT["Claude drafts JSON<br/>(drafter.py)"]

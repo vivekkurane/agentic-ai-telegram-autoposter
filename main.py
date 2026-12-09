@@ -17,7 +17,7 @@ from autopost.affiliates import DEFAULT_PATH as DEFAULT_AFFILIATES_PATH
 from autopost.affiliates import load_affiliates, with_affiliate
 from autopost.alerts import notify_failure
 from autopost.approval import Decision, review
-from autopost.cheatsheet import MIN_LESSONS, CheatSheetDraft, draft_cheatsheet, week_lessons
+from autopost.cheatsheet import KINDS, CheatSheetDraft, draft_cheatsheet, week_lessons
 from autopost.card import card_to_dict
 from autopost.config import Config, ConfigError, load_config
 from autopost.drafter import Draft, DraftError, draft_post, with_image, with_notes_page
@@ -88,12 +88,14 @@ def _record(history: list[dict], now: datetime, pillar: Pillar, slot: str, draft
 
 
 def _resolve_pillar(pillar: Pillar, history: list[dict], now: datetime) -> Pillar:
-    """The cheat sheet recaps the week's lessons; with too few (early weeks, a quiet week) the slot runs the roundup."""
+    """Albums (cheat sheet, interview prep, study notes) are built from lessons; with too few, another pillar runs."""
     if pillar.is_album:
-        lessons = len(week_lessons(history, now))
-        if lessons < MIN_LESSONS:
-            log.warning("Only %d lessons this week (need %d); posting the roundup instead of a cheat sheet.", lessons, MIN_LESSONS)
-            return PILLARS["roundup"]
+        kind = KINDS[pillar.key]
+        lessons = len(week_lessons(history, now, kind.lookback))
+        if lessons < kind.min_lessons:
+            fallback = PILLARS[kind.fallback]
+            log.warning("Only %d lessons (need %d); posting %s instead of %s.", lessons, kind.min_lessons, fallback.name, pillar.name)
+            return fallback
     return pillar
 
 

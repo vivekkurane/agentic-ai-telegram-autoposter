@@ -1,7 +1,6 @@
-"""The weekly cheat sheet: a swipeable album of study cards recapping what the week's posts taught.
-
-It needs no web research. It is written from the lessons saved in history, so it cannot add facts
-the channel never published.
+"""Swipeable albums of study cards written from the lessons the channel already published: the weekly cheat
+sheet, interview prep and study notes. They need no web research, so they cannot add facts the channel never
+published. The three differ only in their prompt, caption wording and how many lessons they need.
 """
 from __future__ import annotations
 
@@ -26,34 +25,89 @@ MIN_LESSONS = 4  # fewer than this and there is nothing worth a cheat sheet (the
 LOOKBACK_DAYS = 7  # Sunday morning to Sunday morning, so no post is covered twice and none is missed
 MAX_LESSONS = 24
 MIN_CARDS, MAX_CARDS, GOOD_CARDS = 3, 6, (4, 6)
+MAX_PREVIOUS = 8  # earlier sets of the same kind, listed so the next one picks something new
 
-SYSTEM_PROMPT = """You write the weekly cheat sheet for the Telegram channel "Agentic AI & Gen AI | Tools & Workflows".
-Audience: AI engineers, developers, founders and technical learners. The cheat sheet is a swipeable set of study
-cards that recaps THIS WEEK'S LESSONS so a reader can review them in two minutes and save the cards.
+_TEMPLATE = """You write {what} for the Telegram channel "Agentic AI & Gen AI | Tools & Workflows".
+Audience: AI engineers, developers, founders and technical learners. {purpose}
 
 Rules:
 1. Reply with ONLY one JSON object. No commentary, no code fences. Plain text in every field: no HTML, no Markdown.
 2. Use ONLY the facts, tools and commands in the lessons. Do not add new facts, numbers, tools or links.
-3. Make 4 to 6 cards. Each card teaches one idea or one tool from the lessons; merge lessons that belong together.
+3. {cards_rule}
 4. Write for a phone screen: short plain sentences.
 
 Shape:
-{
+{{
   "emoji": "one hook emoji (not 📚)",
-  "headline": "at most 10 words, starting with 'Cheat sheet:', e.g. Cheat sheet: RAG checks, agent loops, MCP",
+  "headline": "at most 10 words, starting with '{prefix}', e.g. {example}",
   "intro": "one or two short lines on what the set covers",
-  "cards": [{
-    "title": "at most 55 characters",
+  "cards": [{{
+    "title": "{title_rule}",
     "highlight": ["1 to 3 key words copied exactly from the title"],
-    "subtitle": "one line to remember, at most 100 characters",
-    "points": [{"head": "at most 28 characters, no numbering", "body": "at most 90 characters", "icon": "icon_name"}],
+    "subtitle": "{subtitle_rule}",
+    "points": [{{"head": "at most 28 characters, no numbering", "body": "at most 90 characters", "icon": "icon_name"}}],
     "code": ["optional command copied from the lessons, at most 3 lines of 56 characters"]
-  }],
+  }}],
   "hashtags": ["#Tag1", "#Tag2"]
-}
-Each card has 3 or 4 points. Give 2 or 3 hashtags, CamelCase. Each point's icon is chosen ONLY from this list: ICON_LIST.""".replace(
-    "ICON_LIST", ", ".join(ICON_NAMES)
+}}
+Each card has 3 or 4 points. Give 2 or 3 hashtags, CamelCase. Each point's icon is chosen ONLY from this list: ICON_LIST."""
+
+
+@dataclass(frozen=True)
+class Kind:
+    system: str
+    lookback: int  # days of lessons to draw on
+    min_lessons: int
+    fallback: str  # the pillar that runs instead when there are too few lessons
+    cards: tuple[int, int]  # the good range of card counts
+    swipe: str  # the line under the contents list
+    contents: str = "In this set:"
+
+
+def _system(**fields) -> str:
+    return _TEMPLATE.format(**fields).replace("ICON_LIST", ", ".join(ICON_NAMES))
+
+
+SYSTEM_PROMPT = _system(
+    what="the weekly cheat sheet",
+    purpose="The cheat sheet is a swipeable set of study cards that recaps THIS WEEK'S LESSONS so a reader can review them in two minutes and save the cards.",
+    cards_rule="Make 4 to 6 cards. Each card teaches one idea or one tool from the lessons; merge lessons that belong together.",
+    prefix="Cheat sheet:", example="Cheat sheet: RAG checks, agent loops, MCP",
+    title_rule="at most 55 characters", subtitle_rule="one line to remember, at most 100 characters",
 )
+
+INTERVIEW_PROMPT = _system(
+    what="an interview-prep set",
+    purpose="The set is swipeable cards that prepare a reader for AI-engineer interviews, built from topics the channel has already taught. Each card is one question an interviewer could ask, with a model answer.",
+    cards_rule=(
+        "Make 3 to 5 cards, one interview question each, all from the lessons. Each card's points are the answer outline, "
+        "in the order a candidate should say it (the direct answer first, then how it works, then the trade-off). "
+        "End each card with a point whose head is 'Follow-up' and whose body is a likely follow-up question. "
+        "Do not repeat a question from ALREADY POSTED."
+    ),
+    prefix="Interview prep:", example="Interview prep: RAG and agent questions",
+    title_rule="the interview question, at most 55 characters, e.g. How do you debug a bad RAG answer?",
+    subtitle_rule="the one-sentence answer to say first, at most 100 characters",
+)
+
+STUDYNOTES_PROMPT = _system(
+    what="a study-notes set",
+    purpose="The set is swipeable cards that teach ONE theme in depth, built from topics the channel has already taught, so a reader can learn it in five minutes and save the cards.",
+    cards_rule=(
+        "Pick the one theme the lessons cover best (for example RAG evaluation, agent loops or MCP) and make 4 or 5 cards about it, "
+        "in this order: what it is, how it works, a worked example from the lessons, common mistakes, and what to try today. "
+        "Use only the lessons that fit the theme. Do not repeat a theme from ALREADY POSTED."
+    ),
+    prefix="Study notes:", example="Study notes: how agent loops work",
+    title_rule="what this card covers, at most 55 characters, e.g. RAG: how retrieval works",
+    subtitle_rule="one line to remember, at most 100 characters",
+)
+
+KINDS: dict[str, Kind] = {
+    "cheatsheet": Kind(SYSTEM_PROMPT, LOOKBACK_DAYS, MIN_LESSONS, "roundup", GOOD_CARDS, "👉 Swipe through and save it for later."),
+    "interview": Kind(INTERVIEW_PROMPT, 14, 3, "workflows", (3, 5), "👉 Swipe for the answers and save it before your next interview.", "Questions in this set:"),
+    "studynotes": Kind(STUDYNOTES_PROMPT, 14, 3, "research", (4, 5), "👉 Swipe through and save these notes.", "Covered in these notes:"),
+}
 
 
 @dataclass(frozen=True)
@@ -84,19 +138,27 @@ class CheatSheetDraft:
         return first
 
 
-def week_lessons(history: list[dict], now: datetime) -> list[dict]:
-    """Published posts of the past week that recorded what they taught."""
-    return [e for e in recent_posts(history, now, LOOKBACK_DAYS) if e.get("notes")][-MAX_LESSONS:]
+def week_lessons(history: list[dict], now: datetime, days: int = LOOKBACK_DAYS) -> list[dict]:
+    """Published posts of the past `days` days that recorded what they taught."""
+    return [e for e in recent_posts(history, now, days) if e.get("notes")][-MAX_LESSONS:]
 
 
-def build_user_prompt(lessons: list[dict], now: datetime) -> str:
+def previous_headlines(history: list[dict], key: str) -> list[str]:
+    """Headlines of the last sets of this kind, so the next one covers something new."""
+    return [e["headline"] for e in history if e.get("pillar") == key and e.get("headline")][-MAX_PREVIOUS:]
+
+
+def build_user_prompt(lessons: list[dict], now: datetime, previous: list[str] | tuple[str, ...] = ()) -> str:
     lines = []
     for entry in lessons:
         line = f"- {entry['headline']}: " + " | ".join(entry["notes"])
         if entry.get("try_it"):
             line += f" | Try it: {entry['try_it']}"
         lines.append(line)
-    return f"Today is {to_ist(now).strftime('%A, %d %B %Y')}.\n\nTHIS WEEK'S LESSONS:\n" + "\n".join(lines)
+    prompt = f"Today is {to_ist(now).strftime('%A, %d %B %Y')}.\n\nTHIS WEEK'S LESSONS:\n" + "\n".join(lines)
+    if previous:
+        prompt += "\n\nALREADY POSTED (cover something different):\n" + "\n".join(f"- {h}" for h in previous)
+    return prompt
 
 
 @dataclass(frozen=True)
@@ -135,9 +197,10 @@ def parse_cheatsheet(raw: str) -> Spec:
 def build_caption(spec: Spec, pillar: Pillar, handle: str) -> str:
     e = lambda s: html.escape(s, quote=False)  # noqa: E731
     # The headline already says "Cheat sheet", so there is no separate category line as on other posts.
-    parts = [f"{spec.emoji} <b>{e(spec.headline)}</b>", "", e(spec.intro), "", "In this set:"]
+    kind = KINDS.get(pillar.key, KINDS["cheatsheet"])
+    parts = [f"{spec.emoji} <b>{e(spec.headline)}</b>", "", e(spec.intro), "", kind.contents]
     parts += [f"{number} {e(card.title)}" for number, card in zip(NUMBER_EMOJI, spec.cards)]
-    parts += ["", "👉 Swipe through and save it for later."]
+    parts += ["", kind.swipe]
     if spec.hashtags:
         parts += ["", " ".join(spec.hashtags)]
     parts += ["", footer_for(handle)]
@@ -148,13 +211,13 @@ def _compact(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
-def check(spec: Spec, caption: str, lesson_text: str) -> tuple[list[str], list[str]]:
+def check(spec: Spec, caption: str, lesson_text: str, good: tuple[int, int] = GOOD_CARDS) -> tuple[list[str], list[str]]:
     """Returns (hard, soft) issues."""
     hard, soft = [], []
     if len(spec.cards) < MIN_CARDS:
-        hard.append(f"Only {len(spec.cards)} usable cards; make {GOOD_CARDS[0]} to {GOOD_CARDS[1]}.")
-    elif not GOOD_CARDS[0] <= len(spec.cards) <= GOOD_CARDS[1]:
-        soft.append(f"Make {GOOD_CARDS[0]} to {GOOD_CARDS[1]} cards, not {len(spec.cards)}.")
+        hard.append(f"Only {len(spec.cards)} usable cards; make {good[0]} to {good[1]}.")
+    elif not good[0] <= len(spec.cards) <= good[1]:
+        soft.append(f"Make {good[0]} to {good[1]} cards, not {len(spec.cards)}.")
     hard.extend(check_markup(caption))
     length = visible_length(caption)
     if length > CAPTION_MAX_CHARS:
@@ -174,16 +237,19 @@ def check(spec: Spec, caption: str, lesson_text: str) -> tuple[list[str], list[s
 def draft_cheatsheet(
     client, *, model: str, handle: str, pillar: Pillar, history: list[dict], now: datetime
 ) -> CheatSheetDraft:
-    lessons = week_lessons(history, now)
-    if len(lessons) < MIN_LESSONS:
-        raise DraftError(f"Only {len(lessons)} lessons this week; a cheat sheet needs {MIN_LESSONS}.")
+    kind = KINDS.get(pillar.key, KINDS["cheatsheet"])
+    lessons = week_lessons(history, now, kind.lookback)
+    if len(lessons) < kind.min_lessons:
+        raise DraftError(f"Only {len(lessons)} lessons lately; {pillar.name} needs {kind.min_lessons}.")
     lesson_text = _compact(" ".join(" ".join([e["headline"], *e["notes"], e.get("try_it", "")]) for e in lessons))
-    messages: list[dict] = [{"role": "user", "content": build_user_prompt(lessons, now)}]
+    messages: list[dict] = [
+        {"role": "user", "content": build_user_prompt(lessons, now, previous_headlines(history, pillar.key))}
+    ]
 
     spec, caption, hard, soft = None, "", [], []
     for attempt in range(1, MAX_ATTEMPTS + 1):
         response = client.messages.create(
-            model=model, max_tokens=MAX_TOKENS, system=SYSTEM_PROMPT, messages=messages, **request_options(model)
+            model=model, max_tokens=MAX_TOKENS, system=kind.system, messages=messages, **request_options(model)
         )
         raw = "".join(b.text for b in response.content if getattr(b, "type", "") == "text")
         truncated = getattr(response, "stop_reason", None) == "max_tokens"
@@ -192,7 +258,7 @@ def draft_cheatsheet(
         try:
             spec = parse_cheatsheet(raw)
             caption = build_caption(spec, pillar, handle)
-            hard, soft = check(spec, caption, lesson_text)
+            hard, soft = check(spec, caption, lesson_text, kind.cards)
         except ValueError as exc:
             spec, caption, soft, unusable = None, "", [], True
             hard = [f"Reply was not usable ({exc})."]

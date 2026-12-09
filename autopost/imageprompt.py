@@ -14,6 +14,8 @@ ACCENT_NAMES = {
     "research": "emerald green",
     "roundup": "amber",
     "cheatsheet": "pink",
+    "interview": "orange",
+    "studynotes": "teal",
 }
 TELEGRAM_HANDLE = "@AgenticAIGenAI"
 INSTAGRAM_HANDLE = "@agenticai.genai"
