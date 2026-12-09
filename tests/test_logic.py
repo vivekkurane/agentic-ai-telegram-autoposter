@@ -8,7 +8,7 @@ from autopost.config import ConfigError, load_config
 from autopost.history import HISTORY_LIMIT, load_history, save_history, seen_urls
 from autopost.pillars import IST, PILLARS, SLOT_SCHEDULE, pillar_for, slot_for
 from autopost.urls import normalize_url
-from autopost.validate import clean_post, count_words, ensure_footer, validate_post
+from autopost.validate import clean_post, count_words, ensure_footer, validate_post, visible_length
 
 HANDLE = "@AgenticAIGenAI"
 REPO_URL = "https://github.com/acme/agents"
@@ -202,10 +202,23 @@ class ValidateTests(unittest.TestCase):
         post = GOOD_POST.replace(f"Join {HANDLE}", 'Join <a href="https://t.me/AgenticAIGenAI">us</a>')
         self.assertEqual(self.check(post).urls, [REPO_URL])
 
-    def test_short_post_is_a_soft_issue_only(self):
-        result = self.check(GOOD_POST)
-        self.assertEqual(result.hard, [])
-        self.assertTrue(any("words" in i for i in result.soft))
+    def test_wrong_length_is_a_soft_issue_only(self):
+        short = f'🚀 <b>Tiny</b>\n\n• a\n• b\n• c\n\n🔗 <a href="{REPO_URL}">Check it out here</a>'
+        long = GOOD_POST.replace("• Ships with a test client for CI", "• " + "a " * 125)  # many words, still under 1024 chars
+        for post in (short, long):
+            result = self.check(post)
+            self.assertEqual(result.hard, [])
+            self.assertTrue(any("words" in i for i in result.soft), post[:20])
+
+    def test_caption_over_the_photo_limit_is_a_hard_issue(self):
+        post = GOOD_POST.replace("• Ships with a test client for CI", "• " + "x" * 1000)
+        self.assertTrue(any("1024" in i for i in self.check(post).hard))
+        self.assertEqual(visible_length('<b>ab</b> <a href="https://x.y/long/url">cd</a> &amp;'), 7)
+
+    def test_own_notes_page_link_is_not_a_source_link(self):
+        post = GOOD_POST.replace("📲", '📖 <a href="https://telegra.ph/Notes-12-09">Read the full notes</a>\n\n📲')
+        self.assertEqual(self.check(post).urls, [REPO_URL])
+        self.assertEqual(self.check(post).hard, [])
 
     def test_roundup_needs_five_links(self):
         self.assertTrue(any("five items" in i for i in self.check(GOOD_POST, pillar=ROUNDUP).soft))

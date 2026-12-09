@@ -49,14 +49,20 @@ def _optional_choice(cli_value: str | None, env_name: str, valid: set[str]) -> s
 
 
 def _record(history: list[dict], now: datetime, pillar: Pillar, slot: str, draft: Draft | PollDraft, status: str) -> None:
-    history.append({
+    entry = {
         "date": to_ist(now).date().isoformat(),
         "slot": slot,
         "pillar": pillar.key,
         "headline": draft.headline,
         "urls": draft.urls,
         "status": status,
-    })
+    }
+    # What the post taught, so the weekly cheat sheet and quiz can be built from it.
+    if getattr(draft, "notes", ()):
+        entry["notes"] = list(draft.notes)
+    if getattr(draft, "try_it", ""):
+        entry["try_it"] = draft.try_it
+    history.append(entry)
 
 
 def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pillar) -> int:

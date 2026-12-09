@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import json
 import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from .drafter import MAX_ATTEMPTS, MAX_TOKENS, DraftError, request_options
+from .jsonutil import extract_json
 from .pillars import to_ist
 
 log = logging.getLogger(__name__)
@@ -91,13 +91,7 @@ def build_user_prompt(history: list[dict], now: datetime) -> str:
 
 
 def parse_poll(raw: str) -> tuple[str, tuple[str, ...]]:
-    text = raw.strip()
-    text = re.sub(r"^```[a-zA-Z]*\s*\n", "", text)
-    text = re.sub(r"\n```\s*$", "", text)
-    start, end = text.find("{"), text.rfind("}")
-    if start == -1 or end <= start:
-        raise ValueError("no JSON object found")
-    data = json.loads(text[start : end + 1])
+    data = extract_json(raw)
     question, options = data.get("question"), data.get("options")
     if not isinstance(question, str) or not isinstance(options, list) or not all(isinstance(o, str) for o in options):
         raise ValueError("needs a string 'question' and a list of string 'options'")

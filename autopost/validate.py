@@ -16,9 +16,14 @@ A_ATTRS_RE = re.compile(r'^\s+href="https?://[^"]+"\s*$')
 BARE_AMP_RE = re.compile(r"&(?!(?:amp|lt|gt|quot|#\d+|#x[0-9a-fA-F]+);)")
 HEADLINE_RE = re.compile(r"<b>(.*?)</b>", re.DOTALL)
 
-WORDS_MIN, WORDS_MAX = 180, 240
+# The caption sits under an info card that carries the detail, so it is short; Telegram also caps a
+# photo caption at 1024 characters.
+WORDS_MIN, WORDS_MAX = 80, 150
 WORDS_TOLERANCE = 20  # outside target +/- tolerance triggers a retry
 HEADLINE_MAX_WORDS = 12  # prompt asks for 10; allow a little slack before retrying
+CAPTION_MAX_CHARS = 1024
+# Links to Telegram itself or to our own notes page are not source links.
+OWN_HOSTS = ("t.me", "telegram.me", "telegra.ph")
 
 
 def footer_for(handle: str) -> str:
@@ -41,6 +46,11 @@ def clean_post(raw: str, handle: str) -> str:
     return ensure_footer(text, handle)
 
 
+def visible_length(post: str) -> int:
+    """Characters Telegram counts toward a photo caption's limit (tags and link URLs excluded)."""
+    return len(html.unescape(TAG_RE.sub("", post)))
+
+
 def count_words(post: str) -> int:
     text = html.unescape(TAG_RE.sub(" ", post))
     return len([w for w in text.split() if any(c.isalnum() for c in w)])
@@ -58,7 +68,7 @@ def extract_urls(post: str) -> list[str]:
     urls = []
     for raw in HREF_RE.findall(post):
         url = html.unescape(raw)
-        if urlsplit(url).netloc.lower() in ("t.me", "telegram.me"):
+        if urlsplit(url).netloc.lower() in OWN_HOSTS:
             continue
         urls.append(url)
     return urls
@@ -120,6 +130,11 @@ def validate_post(
         return result
 
     result.hard.extend(check_markup(post))
+    length = visible_length(post)
+    if length > CAPTION_MAX_CHARS:
+        result.hard.append(
+            f"Post is {length} characters; a photo caption holds {CAPTION_MAX_CHARS}. Shorten the summary and bullets."
+        )
 
     if not result.urls:
         result.hard.append("Post has no source link.")

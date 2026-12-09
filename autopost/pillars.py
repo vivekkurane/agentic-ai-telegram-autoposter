@@ -27,17 +27,20 @@ class Pillar:
     is_roundup: bool = False
     # A poll needs no web research: it is written from the week's published posts.
     is_poll: bool = False
+    # Category line shown under the headline of every post of this pillar.
+    label: str = ""
 
 
 PILLARS: dict[str, Pillar] = {
     "repos": Pillar(
         key="repos",
         name="Trending Open-Source AI Repos",
+        label="🧰 Open-source tool",
         angle=(
             "Spotlight ONE trending open-source AI repository: an agent framework, MCP server, "
             "local-LLM tool, or developer utility. Explain the problem it solves, its key technical "
-            "features, and include an install/usage command in <code> ONLY if it appears in the "
-            "research material. The link must be the repository's GitHub URL."
+            "features, and how to get started. Give an install/usage command as the try_it ONLY if it "
+            "appears verbatim in the research material. The link must be the repository's GitHub URL."
         ),
         searches=(
             Search("trending open-source AI agent framework MCP server GitHub repository", ("github.com",)),
@@ -49,10 +52,12 @@ PILLARS: dict[str, Pillar] = {
     "workflows": Pillar(
         key="workflows",
         name="Agentic Workflows & System Prompts",
+        label="⚙️ Agent workflow",
         angle=(
             "Share ONE practical agentic-workflow insight: a multi-agent architecture (LangGraph, "
-            "CrewAI, AutoGen, Claude tool-use), a copy-pasteable system prompt (put it in <pre>), or a "
-            "concrete RAG / evaluation tip. It must be specific enough that a developer can apply it today."
+            "CrewAI, AutoGen, Claude tool-use), a copy-pasteable system prompt (put its key lines in the "
+            "card's code block), or a concrete RAG / evaluation tip. The card points should read as steps "
+            "a developer can follow. It must be specific enough to apply today."
         ),
         searches=(
             Search("multi-agent architecture LangGraph CrewAI AutoGen Claude tool use tutorial"),
@@ -64,10 +69,11 @@ PILLARS: dict[str, Pillar] = {
     "research": Pillar(
         key="research",
         name="Deep-Dive Research & Model Breakdown",
+        label="🔬 Research & models",
         angle=(
             "Break down ONE new generative-AI model release, benchmark result, or notable ArXiv paper. "
             "The three bullets must be three practical takeaways for builders (what changed, how it "
-            "compares, what to do with it)."
+            "compares, what to do with it). The card points explain the idea step by step in plain language."
         ),
         searches=(
             Search("new large language model release benchmarks"),
@@ -79,6 +85,7 @@ PILLARS: dict[str, Pillar] = {
     "roundup": Pillar(
         key="roundup",
         name="Weekly Top 5 AI Breakthroughs",
+        label="📅 Weekly roundup",
         angle=(
             "Write a scannable weekend digest of the TOP 5 Agentic / Gen AI drops of the past week, "
             "designed to be forwarded. Pick five distinct items (models, tools, repos, papers)."
