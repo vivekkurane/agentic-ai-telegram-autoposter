@@ -172,5 +172,13 @@
     "headline": "Study notes: MCP tools for safe agents",
     "urls": [],
     "status": "published"
+  },
+  {
+    "date": "2026-12-09",
+    "slot": "pm",
+    "pillar": "studynotes",
+    "headline": "Study notes: evaluating agentic RAG in layers",
+    "urls": [],
+    "status": "published"
   }
 ]
