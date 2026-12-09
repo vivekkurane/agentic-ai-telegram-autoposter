@@ -96,7 +96,10 @@ class SharingImageTests(unittest.TestCase):
     def test_kit_sends_the_wide_image_after_the_header(self):
         tg = FakeTg()
         sharing.send_kit(tg, "admin", kit())
-        self.assertEqual([c[0] for c in tg.calls], ["msg", "doc", "msg", "msg", "msg"])
+        # header, image, the richer-image prompt, then LinkedIn, X and Reddit
+        self.assertEqual([c[0] for c in tg.calls], ["msg", "doc", "msg", "msg", "msg", "msg"])
+        self.assertIn("Optional richer image", tg.calls[2][1])
+        self.assertIn("1.91:1", tg.calls[2][1])
         self.assertEqual(tg.calls[1][1], "workflows-linkedin-x.png")
         self.assertEqual(png_size(tg.calls[1][2]), (WIDE_WIDTH, WIDE_HEIGHT))
         self.assertIn("wide image below", tg.calls[0][1])
@@ -111,7 +114,7 @@ class SharingImageTests(unittest.TestCase):
         tg = FakeTg()
         with mock.patch.object(sharing, "render_wide_card", side_effect=CardError("no font")):
             sharing.send_kit(tg, "admin", kit())
-        self.assertEqual([c[0] for c in tg.calls], ["msg"] * 4)
+        self.assertEqual([c[0] for c in tg.calls], ["msg"] * 5)  # the prompt still goes out, so the user can make the image
 
     def test_the_picked_posts_card_comes_from_history(self):
         entry = {"pillar": "workflows", "headline": "H", "notes": ["n"], "urls": [], "card": card_to_dict(CARD)}

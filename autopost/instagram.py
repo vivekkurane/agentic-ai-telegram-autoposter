@@ -10,6 +10,8 @@ import html
 import logging
 import re
 
+from .imageprompt import build_prompt
+
 log = logging.getLogger(__name__)
 
 DEFAULT_HANDLE = "agenticai.genai"
@@ -77,6 +79,14 @@ def send_kit(tg, admin_chat_id: str, draft, pillar_key: str, handle: str = DEFAU
             tg.send_document(admin_chat_id, image, f"{pillar_key}-{number}.png", note)
         caption = build_caption(draft.text, pillar_key, handle)
         tg.send_message(admin_chat_id, f"<pre>{html.escape(caption, quote=False)}</pre>")
+        card = getattr(draft, "card", None)
+        if card is not None and getattr(draft, "image_source", "card") != "ai":  # an AI image is already the rich version
+            prompt = build_prompt(card, pillar_key=pillar_key, try_it=getattr(draft, "try_it", ""), instagram=f"@{handle}")
+            tg.send_message(
+                admin_chat_id,
+                "🎨 <b>Optional richer image.</b> Paste this prompt into ChatGPT or Gemini, check the spelling, "
+                "and post that image instead of the card above.\n" + f"<pre>{html.escape(prompt, quote=False)}</pre>",
+            )
     except Exception as exc:  # the channel post is already out; nothing here may turn it into a failed run
         log.warning("Could not send the Instagram kit: %s", exc)
         return False

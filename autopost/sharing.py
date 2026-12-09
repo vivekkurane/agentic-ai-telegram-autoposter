@@ -16,6 +16,7 @@ from .card import CardSpec, card_from_dict, label_text, render_wide_card
 from .cheatsheet import week_lessons
 from .config import DEFAULT_HANDLE  # the channel's Telegram handle
 from .drafter import MAX_ATTEMPTS, MAX_TOKENS, DraftError, request_options
+from .imageprompt import build_prompt
 from .jsonutil import extract_json
 from .pillars import PILLARS, to_ist
 
@@ -209,6 +210,14 @@ def send_kit(tg, admin_chat_id: str, kit: SharingKit, handle: str = DEFAULT_HAND
     )
     if image:
         tg.send_document(admin_chat_id, image, f"{kit.pillar}-linkedin-x.png", "🖼 Image for LinkedIn and X (1200×627)")
+    if kit.card is not None:
+        prompt = build_prompt(kit.card, pillar_key=kit.pillar, wide=True)
+        tg.send_message(
+            admin_chat_id,
+            "🎨 <b>Optional richer image.</b> Paste this into ChatGPT or Gemini for a wide version, check the spelling, "
+            "and use it on LinkedIn and X instead.\n" + _pre(prompt),
+            preview=False,
+        )
     tg.send_message(admin_chat_id, "<b>LinkedIn</b>\n" + _pre(kit.linkedin), preview=False)
     x_length = len(kit.x.rsplit("\n\n", 1)[0]) + X_LINK_ROOM  # X counts any link as 23 characters
     tg.send_message(admin_chat_id, f"<b>X</b> ({x_length}/280 characters)\n" + _pre(kit.x), preview=False)
