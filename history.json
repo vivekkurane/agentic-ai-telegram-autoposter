@@ -55,5 +55,60 @@
       ],
       "code": []
     }
+  },
+  {
+    "date": "2026-12-09",
+    "slot": "mid",
+    "pillar": "repos",
+    "headline": "LLM Sandbox: Run AI-Generated Code Safely via MCP",
+    "urls": [
+      "https://appsgit.com/mcp-servers/llm-sandbox"
+    ],
+    "status": "published",
+    "notes": [
+      "Works with Claude Desktop, Claude Code, Cursor and VS Code over local stdio.",
+      "Isolated container execution supports 7 languages and 3 container backends.",
+      "Python package on PyPI, MIT license, 47 releases, latest 0.3.46."
+    ],
+    "try_it": "uvx llm-sandbox",
+    "card": {
+      "title": "LLM Sandbox: Safe Code Execution",
+      "subtitle": "MCP server that runs AI-written code in isolated containers",
+      "points": [
+        {
+          "head": "Connect an MCP client",
+          "body": "Claude Desktop, Claude Code, Cursor or VS Code talk to it over local stdio.",
+          "icon": "integration_instructions"
+        },
+        {
+          "head": "Isolated containers",
+          "body": "Generated code runs inside containers, not on your host machine.",
+          "icon": "shield"
+        },
+        {
+          "head": "7 languages, 3 backends",
+          "body": "Pick the language and container backend that fit your setup.",
+          "icon": "layers"
+        },
+        {
+          "head": "No auth declared",
+          "body": "Runs locally, with no credentials needed to start the server.",
+          "icon": "lock"
+        }
+      ],
+      "code": [
+        "uvx llm-sandbox"
+      ],
+      "flow": [
+        "Assistant writes",
+        "MCP call",
+        "Container runs",
+        "Result returned"
+      ],
+      "highlight": [
+        "LLM Sandbox",
+        "Safe"
+      ]
+    }
   }
 ]
