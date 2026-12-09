@@ -18,6 +18,7 @@ from autopost.affiliates import load_affiliates, with_affiliate
 from autopost.alerts import notify_failure
 from autopost.approval import Decision, review
 from autopost.cheatsheet import MIN_LESSONS, CheatSheetDraft, draft_cheatsheet, week_lessons
+from autopost.card import card_to_dict
 from autopost.config import Config, ConfigError, load_config
 from autopost.drafter import Draft, DraftError, draft_post, with_image, with_notes_page
 from autopost.pillars import PILLARS, SLOT_LABEL, SLOTS, Pillar, pillar_for, slot_for, to_ist
@@ -77,6 +78,8 @@ def _record(history: list[dict], now: datetime, pillar: Pillar, slot: str, draft
         entry["notes"] = list(draft.notes)
     if getattr(draft, "try_it", ""):
         entry["try_it"] = draft.try_it
+    if getattr(draft, "card", None):
+        entry["card"] = card_to_dict(draft.card)  # lets the sharing kit draw a wide LinkedIn/X version later
     if pillar.is_poll:
         entry["kind"] = draft.kind  # survey or quiz: the next poll takes the other one
     if getattr(draft, "affiliate", ""):
@@ -224,7 +227,7 @@ def _send_sharing_kit(client, tg: Telegram, config: Config, history: list[dict],
             client, model=config.model, lessons=sharing.candidates(history, now), now=now,
             channel_url=f"https://t.me/{config.channel_handle.lstrip('@')}",
         )
-        sharing.send_kit(tg, config.admin_chat_id, kit)
+        sharing.send_kit(tg, config.admin_chat_id, kit, config.channel_handle)
     except Exception as exc:  # never costs a post: the channel post is already out
         log.warning("Could not make the sharing kit: %s", exc)
         return False

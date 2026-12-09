@@ -12,10 +12,12 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
+from .card import CardSpec, card_from_dict, label_text, render_wide_card
 from .cheatsheet import week_lessons
+from .config import DEFAULT_HANDLE  # the channel's Telegram handle
 from .drafter import MAX_ATTEMPTS, MAX_TOKENS, DraftError, request_options
 from .jsonutil import extract_json
-from .pillars import to_ist
+from .pillars import PILLARS, to_ist
 
 log = logging.getLogger(__name__)
 
@@ -65,6 +67,7 @@ class SharingKit:
     reddit_title: str
     reddit_body: str
     subreddits: tuple[str, ...]
+    card: CardSpec | None = None  # the post's info card, for the wide LinkedIn/X image (None for older history)
 
 
 def candidates(history: list[dict], now: datetime) -> list[dict]:
@@ -172,6 +175,7 @@ def _assemble(parsed, channel_url: str) -> SharingKit:
         reddit_title=title,
         reddit_body=reddit_body,
         subreddits=SUBREDDITS.get(entry["pillar"], ()),
+        card=card_from_dict(entry.get("card")),
     )
 
 
@@ -179,15 +183,32 @@ def _pre(text: str) -> str:
     return f"<pre>{html.escape(text, quote=False)}</pre>"
 
 
-def send_kit(tg, admin_chat_id: str, kit: SharingKit) -> None:
-    """Four messages to the admin: a header, then one tap-to-copy block per platform."""
+def wide_image(kit: SharingKit, handle: str) -> bytes | None:
+    """The 1200x627 LinkedIn/X card for this topic, or None if there is no card or it cannot be drawn."""
+    if kit.card is None:
+        return None
+    try:
+        return render_wide_card(kit.card, tag=label_text(PILLARS[kit.pillar].label), pillar_key=kit.pillar, handle=handle)
+    except Exception as exc:  # the text posts are still worth sending
+        log.warning("Could not draw the wide card: %s", exc)
+        return None
+
+
+def send_kit(tg, admin_chat_id: str, kit: SharingKit, handle: str = DEFAULT_HANDLE) -> None:
+    """The admin gets a header, the wide image when there is one, then one tap-to-copy block per platform."""
     e = lambda s: html.escape(s, quote=False)  # noqa: E731
+    image = wide_image(kit, handle)
+    attach = (
+        "The wide image below fits LinkedIn and X: attach it to those two posts."
+        if image else "Attach the matching card from the Instagram kit (images get more attention)."
+    )
     tg.send_message(
         admin_chat_id,
-        f"🤝 <b>Sharing kit:</b> {e(kit.headline)}\nPost these today. Attach the matching card from the Instagram kit "
-        "(images get more attention on LinkedIn and X). Tap a block to copy it.",
+        f"🤝 <b>Sharing kit:</b> {e(kit.headline)}\nPost these today. {attach} Tap a block to copy it.",
         preview=False,
     )
+    if image:
+        tg.send_document(admin_chat_id, image, f"{kit.pillar}-linkedin-x.png", "🖼 Image for LinkedIn and X (1200×627)")
     tg.send_message(admin_chat_id, "<b>LinkedIn</b>\n" + _pre(kit.linkedin), preview=False)
     x_length = len(kit.x.rsplit("\n\n", 1)[0]) + X_LINK_ROOM  # X counts any link as 23 characters
     tg.send_message(admin_chat_id, f"<b>X</b> ({x_length}/280 characters)\n" + _pre(kit.x), preview=False)

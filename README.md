@@ -91,7 +91,9 @@ python main.py --sharing-kit
   by code (the X post leaves room for the 23 characters X counts for a link).
 - Reddit: the message names suggested subreddits for the topic and a final self-promotion line. Read the
   subreddit's rules first and delete that line where it is not allowed.
-- Attach the matching card from the Instagram kit when posting on LinkedIn or X.
+- It also sends a wide 1200×627 image (title, subtitle and the first three points, with the channel link)
+  to attach to the LinkedIn and X posts. It is drawn from the card saved in `history.json`, so posts made
+  before this feature have none; the kit then says to use the Instagram card instead.
 - It needs at least two topic posts (tool, workflow or research) in the last 7 days. `SHARING_KIT=false`
   turns the Sunday automatic kit off.
 

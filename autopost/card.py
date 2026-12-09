@@ -178,17 +178,18 @@ def _wrap(draw, text: str, font, max_width: int) -> list[str]:
 
 
 @lru_cache(maxsize=8)
-def _background(accent: tuple):
+def _background(accent: tuple, size: tuple = (WIDTH, HEIGHT)):
     """The gradient with a soft glow in the accent colour. Cached; callers copy it before drawing."""
     from PIL import Image, ImageDraw, ImageFilter
 
-    image = Image.new("RGB", (WIDTH, HEIGHT), BG_TOP)
+    width, height = size
+    image = Image.new("RGB", size, BG_TOP)
     draw = ImageDraw.Draw(image)
-    for y in range(HEIGHT):
-        t = y / (HEIGHT - 1)
-        draw.line([(0, y), (WIDTH, y)], fill=tuple(round(a + (b - a) * t) for a, b in zip(BG_TOP, BG_BOTTOM)))
-    glow = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
-    ImageDraw.Draw(glow).ellipse((WIDTH - 420, -260, WIDTH + 260, 420), fill=accent + (70,))
+    for y in range(height):
+        t = y / (height - 1)
+        draw.line([(0, y), (width, y)], fill=tuple(round(a + (b - a) * t) for a, b in zip(BG_TOP, BG_BOTTOM)))
+    glow = Image.new("RGBA", size, (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse((width - 420, -260, width + 260, 420), fill=accent + (70,))
     glow = glow.filter(ImageFilter.GaussianBlur(120))
     return Image.alpha_composite(image.convert("RGBA"), glow).convert("RGB")
 
@@ -295,3 +296,116 @@ def render_card(card: CardSpec, *, tag: str, pillar_key: str, handle: str, page:
             image.save(buffer, "PNG", optimize=True)
             return buffer.getvalue()
     raise CardError("the card text does not fit on the card")
+
+
+# --------------------------------------------------------------------------------------------------
+# The wide card (1200x627, the shape LinkedIn and X show best): title, subtitle and the first three points.
+# It is a teaser that sends readers to the channel, so it has no code block and one line per point.
+
+WIDE_WIDTH, WIDE_HEIGHT, WIDE_MARGIN = 1200, 627, 56
+WIDE_FOOTER = 72
+WIDE_POINTS = 3
+WIDE_SCALES = (1.1, 1.0, 0.92, 0.85, 0.78)
+
+
+def card_to_dict(card: CardSpec) -> dict:
+    """The card as plain data, for history.json."""
+    return {
+        "title": card.title,
+        "subtitle": card.subtitle,
+        "points": [{"head": p.head, "body": p.body} for p in card.points],
+        "code": list(card.code),
+    }
+
+
+def card_from_dict(data: object) -> CardSpec | None:
+    """A card saved by card_to_dict, or None when it is missing or no longer valid."""
+    card, _ = parse_card(data)
+    return card
+
+
+def _one_line(draw, text: str, font, max_width: int) -> str:
+    """The text on a single line, cut with an ellipsis if it is too wide."""
+    if draw.textlength(text, font=font) <= max_width:
+        return text
+    words = text.split()
+    while words and draw.textlength(" ".join(words) + "…", font=font) > max_width:
+        words.pop()
+    return (" ".join(words) + "…") if words else text[:1] + "…"
+
+
+def _compose_wide(card: CardSpec, tag: str, accent: tuple, handle: str, scale: float, base):
+    """Draw the wide card at one scale. Returns (image, y where the content ends, y limit)."""
+    from PIL import ImageDraw
+
+    image = base.copy()
+    draw = ImageDraw.Draw(image)
+    margin, width = WIDE_MARGIN, WIDE_WIDTH - 2 * WIDE_MARGIN
+    foot_y = WIDE_HEIGHT - 30
+    rule_y = foot_y - WIDE_FOOTER + 26
+    limit = rule_y - 18
+
+    def size(n: float) -> int:
+        return max(12, round(n * scale))
+
+    tag_font = _font(SANS, 22, 600)
+    tag_text = label_text(tag).upper()
+    pill_w = round(draw.textlength(tag_text, font=tag_font)) + 40
+    top = 40
+    draw.rounded_rectangle((margin, top, margin + pill_w, top + 42), radius=21, fill=tuple(c // 4 + 8 for c in accent))
+    draw.text((margin + 20, top + 21), tag_text, font=tag_font, fill=accent, anchor="lm")
+    y = top + 42 + 24
+
+    title_font = _font(SANS, size(52), 700)
+    title_lines = _wrap(draw, drawable_text(card.title), title_font, width)
+    if len(title_lines) > 2:
+        return image, limit + 1, limit
+    for line in title_lines:
+        draw.text((margin, y), line, font=title_font, fill=WHITE)
+        y += round(title_font.size * 1.14)
+    y += 8
+
+    if card.subtitle:
+        sub_font = _font(SANS, size(26), 400)
+        draw.text((margin, y), _one_line(draw, drawable_text(card.subtitle), sub_font, width), font=sub_font, fill=MUTED)
+        y += round(sub_font.size * 1.4)
+    draw.rounded_rectangle((margin, y + 8, margin + 90, y + 12), radius=2, fill=accent)
+    y += 12 + 22
+
+    bullet = size(40)
+    text_x = margin + bullet + 22
+    head_font, body_font, number_font = _font(SANS, size(30), 600), _font(SANS, size(24), 400), _font(SANS, size(24), 700)
+    for number, point in enumerate(card.points[:WIDE_POINTS], 1):
+        row = y
+        draw.ellipse((margin, row, margin + bullet, row + bullet), fill=accent)
+        draw.text((margin + bullet / 2, row + bullet / 2), str(number), font=number_font, fill=BG_TOP, anchor="mm")
+        draw.text((text_x, y), _one_line(draw, drawable_text(point.head), head_font, WIDE_WIDTH - margin - text_x),
+                  font=head_font, fill=WHITE)
+        y += round(head_font.size * 1.2)
+        draw.text((text_x, y), _one_line(draw, drawable_text(point.body), body_font, WIDE_WIDTH - margin - text_x),
+                  font=body_font, fill=SOFT)
+        y += round(body_font.size * 1.4)
+        y = max(y, row + bullet) + round(16 * scale)
+
+    draw.line([(margin, rule_y), (WIDE_WIDTH - margin, rule_y)], fill=PANEL, width=2)
+    draw.text((margin, foot_y), handle, font=_font(SANS, 28, 700), fill=accent, anchor="ls")
+    draw.text((WIDE_WIDTH - margin, foot_y), f"t.me/{handle.lstrip('@')}", font=_font(SANS, 24, 400), fill=MUTED, anchor="rs")
+    return image, y, limit
+
+
+def render_wide_card(card: CardSpec, *, tag: str, pillar_key: str, handle: str) -> bytes:
+    """Draw the wide LinkedIn/X version of a card and return it as PNG bytes. Raises CardError when it cannot be drawn."""
+    try:
+        import PIL  # noqa: F401
+    except ImportError as exc:
+        raise CardError("Pillow is not installed") from exc
+
+    accent = ACCENTS.get(pillar_key, DEFAULT_ACCENT)
+    base = _background(accent, (WIDE_WIDTH, WIDE_HEIGHT))
+    for scale in WIDE_SCALES:
+        image, end_y, limit = _compose_wide(card, tag, accent, handle, scale, base)
+        if end_y <= limit:
+            buffer = io.BytesIO()
+            image.save(buffer, "PNG", optimize=True)
+            return buffer.getvalue()
+    raise CardError("the card text does not fit on the wide card")
