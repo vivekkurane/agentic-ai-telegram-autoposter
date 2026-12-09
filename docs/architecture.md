@@ -22,7 +22,8 @@ flowchart TD
     KIND -->|"Sunday am, evening slots"| CHEAT["Cheat sheet, interview prep,<br/>study notes + PDF from saved lessons"]
     KIND -->|"Sunday pm"| POLL["Poll: survey or quiz"]
 
-    RES --> DRAFT["Claude drafts JSON<br/>(drafter.py)"]
+    RES --> PICK["Rank candidates, read the best<br/>in full (selection.py)"]
+    PICK --> DRAFT["Claude drafts JSON<br/>(drafter.py)"]
     DRAFT --> BUILD["Code builds Telegram HTML<br/>validate + retry up to 3x"]
     CHEAT --> BUILD
     BUILD --> EXTRAS["Extras, all best-effort"]
@@ -74,6 +75,7 @@ flowchart LR
 |---|---|
 | Entry and config | `main.py`, `autopost/config.py`, `autopost/pillars.py` |
 | Research | `autopost/research.py` |
+| Source ranking and full reads | `autopost/selection.py` |
 | Drafting | `autopost/drafter.py`, `caption.py`, `cheatsheet.py`, `poll.py`, `validate.py` |
 | Images | `svgcard.py`, `card.py`, `icons.py`, `imageprompt.py` |
 | Delivery | `publisher.py`, `approval.py`, `notes_page.py`, `notespdf.py` |

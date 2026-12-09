@@ -112,6 +112,19 @@ If it still fails, or anything goes wrong (including the renderer), the standard
 approval preview says why. The cheat sheet, interview prep and study-notes albums, and the wide LinkedIn/X card,
 keep the standard cards. Set `SVG_CARDS=false` to turn SVG cards off.
 
+## Stronger sources
+
+Search results only give a short snippet each, so before drafting a regular post (not the roundup) the bot:
+
+1. asks Claude to rank the candidates for usefulness to builders (primary sources, something new, a clear technical
+   detail; hype, listicles and press releases rank last);
+2. reads the top four in full: a GitHub repo's README directly, any other page through Tavily's `extract`;
+3. puts those first in the research material marked `FULL TEXT`, and tells the drafter to prefer them and use
+   their real details (how it works, steps, commands, numbers).
+
+It is one short extra Claude call and a few page reads. Any failure leaves the search results as they were, so a
+post is never lost. Set `DEEP_SOURCES=false` to turn it off.
+
 ## Sharing kit (LinkedIn, X, Reddit)
 
 Every Sunday after the 10:00 AM post, and on demand, the bot picks the week's most practical topic post and

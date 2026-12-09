@@ -32,6 +32,8 @@ EFFORT_MODEL_PREFIXES = (
 )
 # Enough of each page for the model to explain how something works instead of guessing.
 SOURCE_SNIPPET_CHARS = 1500
+# Sources read in full (a README, a paper page) show much more of the page.
+FULL_TEXT_CHARS = 6000
 MAX_MENTIONED_LINKS = 5
 URL_IN_TEXT_RE = re.compile(r"https?://[^\s)\]>\"'<]+")
 
@@ -178,12 +180,18 @@ def _mentioned_links(source: Source) -> list[str]:
     return links[:MAX_MENTIONED_LINKS]
 
 
+def _shown(source: Source) -> str:
+    """The part of a source the model is shown."""
+    return source.content[: FULL_TEXT_CHARS if source.full else SOURCE_SNIPPET_CHARS]
+
+
 def _format_sources(sources: list[Source]) -> str:
     blocks = []
     for i, s in enumerate(sources, 1):
-        snippet = s.content[:SOURCE_SNIPPET_CHARS]
+        snippet = _shown(s)
         date = f" | published {s.published}" if s.published else ""
-        block = f"[{i}] {s.title}{date}\nURL: {s.url}\n{snippet}"
+        full = " | FULL TEXT" if s.full else ""
+        block = f"[{i}] {s.title}{date}{full}\nURL: {s.url}\n{snippet}"
         links = _mentioned_links(s)
         if links:
             block += "\nLinks mentioned: " + ", ".join(links)
@@ -201,10 +209,15 @@ def build_user_prompt(pillar: Pillar, sources: list[Source], history: list[dict]
     spec = ROUNDUP_SPEC if pillar.is_roundup else STANDARD_SPEC
     if pillar.has_notes:
         spec += NOTES_SPEC
+    deep = (
+        "\nSources marked FULL TEXT are the whole page and the best candidates. Choose among all sources, but prefer one of "
+        "those, and use its real details (how it works, steps, commands, numbers) rather than a general summary.\n"
+        if any(s.full for s in sources) else ""
+    )
     return f"""Today is {today}. Content pillar: {pillar.name}.
 
 TASK: {pillar.angle}
-
+{deep}
 {spec}
 
 ALREADY PUBLISHED (do not repeat these topics or links):
@@ -231,7 +244,7 @@ def request_options(model: str) -> dict:
 
 def _source_text(sources: list[Source]) -> str:
     """What the model was shown, normalised, for checking that a quoted command really is in it."""
-    shown = " ".join(f"{s.title} {s.content[:SOURCE_SNIPPET_CHARS]}" for s in sources)
+    shown = " ".join(f"{s.title} {_shown(s)}" for s in sources)
     return re.sub(r"\s+", " ", shown).strip().lower()
 
 

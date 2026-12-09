@@ -25,6 +25,7 @@ from autopost.drafter import Draft, DraftError, draft_post, with_image, with_not
 from autopost.pillars import PILLARS, SLOT_LABEL, SLOTS, Pillar, pillar_for, slot_for, to_ist
 from autopost.poll import PollDraft, draft_poll
 from autopost.publisher import PublishError, Telegram
+from autopost.selection import prepare as prepare_sources
 from autopost.research import gather_sources
 
 log = logging.getLogger("autopost")
@@ -138,6 +139,8 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
         if not sources:
             raise RunFailed("No unseen research results found.")
         log.info("Collected %d sources", len(sources))
+        if not _is_off(os.getenv("DEEP_SOURCES")):  # rank the candidates and read the best in full; falls back silently
+            sources = prepare_sources(client, config.model, pillar, sources, config.tavily_api_keys)
 
         def make_draft(extra_history: list[dict]) -> Draft | PollDraft:
             draft = draft_post(

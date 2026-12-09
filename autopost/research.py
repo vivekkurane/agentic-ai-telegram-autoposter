@@ -29,6 +29,7 @@ class Source:
     content: str
     published: str
     score: float
+    full: bool = False  # content is the whole page (a README, an article), not a search snippet
 
 
 class KeyPool:
@@ -56,6 +57,19 @@ class KeyPool:
                     raise
                 self._active += 1
                 log.warning("Switching to Tavily key %d of %d for the rest of this run", number + 1, total)
+
+
+    def extract(self, **kwargs) -> dict:
+        """Read pages in full, moving to the next key on a key error like `search` does."""
+        while True:
+            try:
+                return self._clients[self._active].extract(**kwargs)
+            except KEY_ERRORS as exc:
+                number, total = self._active + 1, len(self._clients)
+                log.warning("Tavily key %d of %d unusable (%s)", number, total, type(exc).__name__)
+                if number >= total:
+                    raise
+                self._active += 1
 
 
 def _time_range(days: int) -> str:
