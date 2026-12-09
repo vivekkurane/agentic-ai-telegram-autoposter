@@ -29,6 +29,8 @@ class Pillar:
     is_poll: bool = False
     # Category line shown under the headline of every post of this pillar.
     label: str = ""
+    # The weekly cheat sheet: a swipeable album of cards built from the week's own posts, no research.
+    is_album: bool = False
 
 
 PILLARS: dict[str, Pillar] = {
@@ -99,6 +101,16 @@ PILLARS: dict[str, Pillar] = {
         windows_days=(7, 14),
         is_roundup=True,
     ),
+    "cheatsheet": Pillar(
+        key="cheatsheet",
+        name="Weekly Cheat Sheet",
+        label="📚 Weekly cheat sheet",
+        angle="A swipeable set of study cards that recaps what the week's posts taught.",
+        searches=(),
+        topic="general",
+        windows_days=(),
+        is_album=True,
+    ),
     "poll": Pillar(
         key="poll",
         name="Weekly Builder Poll",
@@ -125,7 +137,7 @@ SLOT_SCHEDULE = {
     3: ("repos", "workflows", "research"),
     4: ("workflows", "research", "repos"),
     5: ("roundup", "repos", "workflows"),
-    6: ("roundup", "research", "poll"),
+    6: ("cheatsheet", "research", "poll"),
 }
 
 

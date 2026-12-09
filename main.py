@@ -13,6 +13,7 @@ import anthropic
 from autopost import history as history_mod
 from autopost.alerts import notify_failure
 from autopost.approval import Decision, review
+from autopost.cheatsheet import MIN_LESSONS, CheatSheetDraft, draft_cheatsheet, week_lessons
 from autopost.config import Config, ConfigError, load_config
 from autopost.drafter import Draft, DraftError, draft_post, with_image
 from autopost.pillars import PILLARS, SLOT_LABEL, SLOTS, Pillar, pillar_for, slot_for, to_ist
@@ -69,16 +70,36 @@ def _record(history: list[dict], now: datetime, pillar: Pillar, slot: str, draft
     history.append(entry)
 
 
+def _resolve_pillar(pillar: Pillar, history: list[dict], now: datetime) -> Pillar:
+    """The cheat sheet recaps the week's lessons; with too few (early weeks, a quiet week) the slot runs the roundup."""
+    if pillar.is_album:
+        lessons = len(week_lessons(history, now))
+        if lessons < MIN_LESSONS:
+            log.warning("Only %d lessons this week (need %d); posting the roundup instead of a cheat sheet.", lessons, MIN_LESSONS)
+            return PILLARS["roundup"]
+    return pillar
+
+
 def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pillar) -> int:
     history = history_mod.load_history(config.history_path)
     seen = history_mod.seen_urls(history)
 
     client = anthropic.Anthropic(api_key=config.anthropic_api_key)
 
+    pillar = _resolve_pillar(pillar, history, now)
+
     if pillar.is_poll:
         # Polls need no web research: Claude writes one from the week's published posts.
         def make_draft(extra_history: list[dict]) -> Draft | PollDraft:
             return draft_poll(client, model=config.model, history=history + extra_history, now=now)
+
+    elif pillar.is_album:
+        # The cheat sheet recaps the week's own lessons, so it needs no web research either.
+        def make_draft(extra_history: list[dict]) -> Draft | PollDraft | CheatSheetDraft:
+            return draft_cheatsheet(
+                client, model=config.model, handle=config.channel_handle, pillar=pillar,
+                history=history + extra_history, now=now,
+            )
 
     else:
         sources = gather_sources(config.tavily_api_keys, pillar, seen)
@@ -107,15 +128,16 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
         print("\n----- DRAFT (dry run, not published) -----\n")
         print(draft.text)
         print("\n------------------------------------------")
-        image = getattr(draft, "image", None)
-        if image:
-            os.makedirs(PREVIEW_DIR, exist_ok=True)
-            path = os.path.join(PREVIEW_DIR, f"{pillar.key}-{slot}.png")
+        images = list(getattr(draft, "images", ())) or ([draft.image] if getattr(draft, "image", None) else [])
+        os.makedirs(PREVIEW_DIR, exist_ok=True)
+        for number, image in enumerate(images, 1):
+            suffix = f"-{number}" if len(images) > 1 else ""
+            path = os.path.join(PREVIEW_DIR, f"{pillar.key}-{slot}{suffix}.png")
             with open(path, "wb") as fh:
                 fh.write(image)
             print(f"Info card saved to {path}")
-        elif isinstance(draft, Draft):
-            print("No info card (post would go out as text only).")
+        if not images and not isinstance(draft, PollDraft):
+            print("No info card (this would go out as text only).")
         return 0
 
     tg = Telegram(config.telegram_bot_token)

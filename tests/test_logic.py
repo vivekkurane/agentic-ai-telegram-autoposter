@@ -33,7 +33,7 @@ ROUNDUP = PILLARS["roundup"]
 class PillarTests(unittest.TestCase):
     def test_weekday_mapping(self):
         # 2026-12-07 is a Monday.
-        expected = ["repos", "workflows", "research", "repos", "workflows", "roundup", "roundup"]
+        expected = ["repos", "workflows", "research", "repos", "workflows", "roundup", "cheatsheet"]
         for offset, key in enumerate(expected):
             dt = datetime(2026, 12, 7 + offset, 10, 0, tzinfo=IST)
             self.assertEqual(pillar_for(dt).key, key, f"offset {offset}")
@@ -59,8 +59,8 @@ class PillarTests(unittest.TestCase):
         for weekday, pillars in SLOT_SCHEDULE.items():
             self.assertEqual(len(pillars), 3)
             self.assertEqual(len(set(pillars)), 3, f"weekday {weekday}")
-            if weekday in (5, 6):
-                self.assertEqual(pillars[0], "roundup")  # the weekend digest is a morning post only
+            if weekday in (5, 6):  # the weekend recap is a morning post only
+                self.assertEqual(pillars[0], "roundup" if weekday == 5 else "cheatsheet")
 
     def test_each_regular_pillar_runs_six_times_a_week(self):
         counts: dict[str, int] = {}

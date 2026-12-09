@@ -95,15 +95,15 @@ def _norm(text: str) -> str:
     return re.sub(r"\W+", " ", text.lower()).strip()
 
 
-def recent_posts(history: list[dict], now: datetime) -> list[dict]:
-    """Posts published in the last week (polls and skipped drafts excluded)."""
-    cutoff = (to_ist(now).date() - timedelta(days=LOOKBACK_DAYS)).isoformat()
+def recent_posts(history: list[dict], now: datetime, days: int = LOOKBACK_DAYS) -> list[dict]:
+    """Posts published in the last `days` days. Polls, cheat sheets and skipped drafts are not lessons."""
+    cutoff = (to_ist(now).date() - timedelta(days=days)).isoformat()
     return [
         e
         for e in history
         if e.get("headline")
         and e.get("status", "published") == "published"
-        and e.get("pillar") != "poll"
+        and e.get("pillar") not in ("poll", "cheatsheet")
         and e.get("date", "") >= cutoff
     ]
 

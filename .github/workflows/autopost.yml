@@ -23,7 +23,7 @@ on:
         description: "Override the slot's content pillar"
         type: choice
         default: auto
-        options: [auto, repos, workflows, research, roundup, poll]
+        options: [auto, repos, workflows, research, roundup, cheatsheet, poll]
 
 permissions:
   contents: write

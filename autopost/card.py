@@ -193,7 +193,7 @@ def _background(accent: tuple):
     return Image.alpha_composite(image.convert("RGBA"), glow).convert("RGB")
 
 
-def _compose(card: CardSpec, tag: str, accent: tuple, handle: str, scale: float, base):
+def _compose(card: CardSpec, tag: str, accent: tuple, handle: str, scale: float, base, page: str = ""):
     """Draw the card at one scale. Returns (image, y where the content ends, y limit)."""
     from PIL import ImageDraw
 
@@ -212,6 +212,8 @@ def _compose(card: CardSpec, tag: str, accent: tuple, handle: str, scale: float,
     pill_fill = tuple(c // 4 + 8 for c in accent)
     draw.rounded_rectangle((MARGIN, MARGIN, MARGIN + pill_w, MARGIN + 56), radius=28, fill=pill_fill)
     draw.text((MARGIN + 24, MARGIN + 28), tag_text, font=tag_font, fill=accent, anchor="lm")
+    if page:  # "2 / 5" on the cards of an album
+        draw.text((WIDTH - MARGIN, MARGIN + 28), page, font=_font(SANS, 30, 600), fill=MUTED, anchor="rm")
     y = MARGIN + 56 + 48
 
     # Title (at most 3 lines)
@@ -277,7 +279,7 @@ def _compose(card: CardSpec, tag: str, accent: tuple, handle: str, scale: float,
     return image, y, limit
 
 
-def render_card(card: CardSpec, *, tag: str, pillar_key: str, handle: str) -> bytes:
+def render_card(card: CardSpec, *, tag: str, pillar_key: str, handle: str, page: str = "") -> bytes:
     """Draw the info card and return it as PNG bytes. Raises CardError when it cannot be drawn."""
     try:
         import PIL  # noqa: F401
@@ -287,7 +289,7 @@ def render_card(card: CardSpec, *, tag: str, pillar_key: str, handle: str) -> by
     accent = ACCENTS.get(pillar_key, DEFAULT_ACCENT)
     base = _background(accent)
     for scale in SCALES:
-        image, end_y, limit = _compose(card, tag, accent, handle, scale, base)
+        image, end_y, limit = _compose(card, tag, accent, handle, scale, base, page)
         if end_y <= limit:
             buffer = io.BytesIO()
             image.save(buffer, "PNG", optimize=True)
