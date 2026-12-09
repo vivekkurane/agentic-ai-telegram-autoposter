@@ -68,14 +68,28 @@ class Telegram:
         result = self._call("sendPhoto", payload, files={"photo": ("card.png", image, "image/png")})
         return int(result["message_id"])  # type: ignore[index]
 
-    def send_poll(self, chat_id: str, question: str, options: list[str], reply_markup: dict | None = None) -> int:
-        """Send a regular single-answer poll (anonymous, as channels require). Returns the message id."""
+    def send_poll(
+        self,
+        chat_id: str,
+        question: str,
+        options: list[str],
+        reply_markup: dict | None = None,
+        *,
+        correct_option_id: int | None = None,
+        explanation: str = "",
+    ) -> int:
+        """Send a single-answer poll (anonymous, as channels require), or a quiz when correct_option_id is given.
+
+        A quiz shows the explanation after someone votes. Returns the message id.
+        """
         payload: dict = {
             "chat_id": chat_id,
             "question": question,
             "options": [{"text": option} for option in options],
             "is_anonymous": True,
         }
+        if correct_option_id is not None:
+            payload.update({"type": "quiz", "correct_option_id": correct_option_id, "explanation": explanation})
         if reply_markup:
             payload["reply_markup"] = reply_markup
         result = self._call("sendPoll", payload)

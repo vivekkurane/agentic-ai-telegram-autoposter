@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import random
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -12,13 +13,15 @@ from .pillars import to_ist
 log = logging.getLogger(__name__)
 
 # Telegram limits, and softer limits that keep a poll readable on a phone.
-QUESTION_MAX, OPTION_MAX = 300, 100
+QUESTION_MAX, OPTION_MAX, EXPLANATION_MAX = 300, 100, 200
 QUESTION_SOFT, OPTION_SOFT = 140, 45
 MIN_OPTIONS, MAX_OPTIONS = 2, 10
 GOOD_OPTION_COUNTS = (4, 5)
 LOOKBACK_DAYS = 8
+MIN_LESSONS_FOR_QUIZ = 2  # a quiz must be built from what was actually taught this week
+SURVEY, QUIZ = "survey", "quiz"
 
-SYSTEM_PROMPT = """You write the weekly poll for the Telegram channel "Agentic AI & Gen AI | Tools & Workflows".
+SURVEY_PROMPT = """You write the weekly poll for the Telegram channel "Agentic AI & Gen AI | Tools & Workflows".
 Audience: AI engineers, developers, founders and technical learners.
 
 Write ONE poll: a quick builder survey with a practical question people can answer in one tap about the
@@ -33,11 +36,32 @@ Rules:
    exhaustive, make the last option "Other" or "None of these".
 5. Do not promote a product, and never repeat a question from the "already asked" list."""
 
+QUIZ_PROMPT = """You write the weekly quiz for the Telegram channel "Agentic AI & Gen AI | Tools & Workflows".
+Audience: AI engineers, developers, founders and technical learners. A quiz lets readers check what they
+learned from this week's posts and shows the right answer with a short explanation.
+
+Write ONE multiple-choice question that tests understanding of a single idea taught in THIS WEEK'S LESSONS.
+Use only facts stated in those lessons.
+
+Rules:
+1. Output ONLY a JSON object: {"question": "...", "options": ["...", "...", "...", "..."], "correct": 0,
+   "explanation": "..."} where "correct" is the 0-based index of the one right option. No commentary, no fences.
+2. Plain text only: no HTML, no Markdown, no emoji.
+3. Question: one sentence, at most 140 characters, ending with a question mark. It must make sense without
+   having read the posts.
+4. Exactly 4 options, each at most 40 characters, one clearly correct and three plausible but wrong. No
+   "all of the above", no "none of the above", no trick wording.
+5. Explanation: at most 180 characters, says why the answer is right.
+6. Never repeat a question from the "already asked" list."""
+
 
 @dataclass(frozen=True)
 class PollDraft:
     question: str
     options: tuple[str, ...]
+    kind: str = SURVEY
+    correct: int | None = None  # index of the right option (quiz only)
+    explanation: str = ""  # shown after a vote (quiz only)
 
     # Same shape as drafter.Draft, so history, approval and publishing treat both alike.
     @property
@@ -51,9 +75,19 @@ class PollDraft:
     @property
     def text(self) -> str:
         """Readable form, used for dry runs."""
-        return "📊 " + self.question + "\n" + "\n".join(f"  ○ {option}" for option in self.options)
+        lines = [("🧠 " if self.kind == QUIZ else "📊 ") + self.question]
+        for i, option in enumerate(self.options):
+            lines.append(f"  {'●' if i == self.correct else '○'} {option}")
+        if self.kind == QUIZ:
+            lines.append(f"  Explanation: {self.explanation}")
+        return "\n".join(lines)
 
     def send(self, tg, chat_id: str, reply_markup: dict | None = None) -> int:
+        if self.kind == QUIZ:
+            return tg.send_poll(
+                chat_id, self.question, list(self.options), reply_markup,
+                correct_option_id=self.correct, explanation=self.explanation,
+            )
         return tg.send_poll(chat_id, self.question, list(self.options), reply_markup)
 
 
@@ -61,11 +95,11 @@ def _norm(text: str) -> str:
     return re.sub(r"\W+", " ", text.lower()).strip()
 
 
-def week_headlines(history: list[dict], now: datetime) -> list[str]:
-    """Headlines of posts published in the last week (polls and skipped drafts excluded)."""
+def recent_posts(history: list[dict], now: datetime) -> list[dict]:
+    """Posts published in the last week (polls and skipped drafts excluded)."""
     cutoff = (to_ist(now).date() - timedelta(days=LOOKBACK_DAYS)).isoformat()
     return [
-        e["headline"]
+        e
         for e in history
         if e.get("headline")
         and e.get("status", "published") == "published"
@@ -74,31 +108,75 @@ def week_headlines(history: list[dict], now: datetime) -> list[str]:
     ]
 
 
+def week_headlines(history: list[dict], now: datetime) -> list[str]:
+    return [e["headline"] for e in recent_posts(history, now)]
+
+
+def week_lessons(history: list[dict], now: datetime) -> list[tuple[str, list[str]]]:
+    """(headline, key points) of the week's posts that recorded what they taught."""
+    return [(e["headline"], list(e["notes"])) for e in recent_posts(history, now) if e.get("notes")]
+
+
 def past_questions(history: list[dict]) -> list[str]:
     return [e["headline"] for e in history if e.get("pillar") == "poll" and e.get("headline")]
 
 
-def build_user_prompt(history: list[dict], now: datetime) -> str:
-    posts = week_headlines(history, now)
+def choose_kind(history: list[dict], now: datetime) -> str:
+    """Alternate survey and quiz week by week. A quiz needs lessons to be built from, else it is a survey."""
+    published = [e for e in history if e.get("pillar") == "poll" and e.get("status") == "published"]
+    wanted = QUIZ if published and published[-1].get("kind", SURVEY) == SURVEY else SURVEY
+    if wanted == QUIZ and len(week_lessons(history, now)) < MIN_LESSONS_FOR_QUIZ:
+        return SURVEY
+    return wanted
+
+
+def build_user_prompt(history: list[dict], now: datetime, kind: str = SURVEY) -> str:
     asked = past_questions(history)
-    posts_block = "\n".join(f"- {h}" for h in posts) or "(no posts this week; pick a general agentic-AI tooling topic)"
     asked_block = "\n".join(f"- {q}" for q in asked) or "(none yet)"
+    if kind == QUIZ:
+        lessons = "\n".join(f"- {headline}: " + " | ".join(notes) for headline, notes in week_lessons(history, now))
+        material = f"THIS WEEK'S LESSONS:\n{lessons}"
+    else:
+        posts = "\n".join(f"- {h}" for h in week_headlines(history, now))
+        material = f"THIS WEEK'S POSTS:\n{posts or '(no posts this week; pick a general agentic-AI tooling topic)'}"
     return (
         f"Today is {to_ist(now).strftime('%A, %d %B %Y')}.\n\n"
-        f"THIS WEEK'S POSTS:\n{posts_block}\n\n"
+        f"{material}\n\n"
         f"POLLS ALREADY ASKED (do not repeat):\n{asked_block}"
     )
 
 
-def parse_poll(raw: str) -> tuple[str, tuple[str, ...]]:
-    data = extract_json(raw)
+def _question_and_options(data: dict) -> tuple[str, tuple[str, ...]]:
     question, options = data.get("question"), data.get("options")
     if not isinstance(question, str) or not isinstance(options, list) or not all(isinstance(o, str) for o in options):
         raise ValueError("needs a string 'question' and a list of string 'options'")
     return question.strip(), tuple(o.strip() for o in options)
 
 
-def validate_poll(question: str, options: tuple[str, ...], asked: set[str]) -> tuple[list[str], list[str]]:
+def parse_poll(raw: str) -> tuple[str, tuple[str, ...]]:
+    return _question_and_options(extract_json(raw))
+
+
+def parse_quiz(raw: str) -> tuple[str, tuple[str, ...], int, str]:
+    data = extract_json(raw)
+    question, options = _question_and_options(data)
+    correct, explanation = data.get("correct"), data.get("explanation")
+    if isinstance(correct, bool) or not isinstance(correct, int):
+        raise ValueError("'correct' must be the 0-based index of the right option")
+    if not isinstance(explanation, str):
+        raise ValueError("'explanation' must be a string")
+    return question, options, correct, explanation.strip()
+
+
+def validate_poll(
+    question: str,
+    options: tuple[str, ...],
+    asked: set[str],
+    *,
+    kind: str = SURVEY,
+    correct: int | None = None,
+    explanation: str = "",
+) -> tuple[list[str], list[str]]:
     """Returns (hard, soft) issues. Hard issues must never be published."""
     hard: list[str] = []
     soft: list[str] = []
@@ -116,10 +194,18 @@ def validate_poll(question: str, options: tuple[str, ...], asked: set[str]) -> t
             hard.append(f"Option is {len(option)} characters; Telegram allows {OPTION_MAX}: {option[:30]}...")
     if len({_norm(o) for o in options}) != len(options):
         hard.append("Options must be different from each other.")
-    if any(token in text for text in (question, *options) for token in ("<", ">", "**")):
+    if any(token in text for text in (question, explanation, *options) for token in ("<", ">", "**")):
         hard.append("Use plain text only: no HTML or Markdown.")
     if question and _norm(question) in asked:
         hard.append("This question was already asked. Choose a different one.")
+
+    if kind == QUIZ:
+        if correct is None or not 0 <= correct < len(options):
+            hard.append(f"'correct' must be an index from 0 to {len(options) - 1}.")
+        if not explanation:
+            hard.append("A quiz needs an explanation of the right answer.")
+        elif len(explanation) > EXPLANATION_MAX:
+            hard.append(f"Explanation is {len(explanation)} characters; Telegram allows {EXPLANATION_MAX}.")
 
     if len(question) > QUESTION_SOFT:
         soft.append(f"Question is {len(question)} characters; keep it under about 120.")
@@ -132,36 +218,58 @@ def validate_poll(question: str, options: tuple[str, ...], asked: set[str]) -> t
     return hard, soft
 
 
-def draft_poll(client, *, model: str, history: list[dict], now: datetime) -> PollDraft:
-    asked = {_norm(q) for q in past_questions(history)}
-    messages: list[dict] = [{"role": "user", "content": build_user_prompt(history, now)}]
+def shuffled(options: tuple[str, ...], correct: int, rng: random.Random) -> tuple[tuple[str, ...], int]:
+    """Models tend to put the right answer in the same slot; mix it, keeping track of where it went."""
+    order = list(range(len(options)))
+    rng.shuffle(order)
+    return tuple(options[i] for i in order), order.index(correct)
 
-    question, options, hard, soft = "", (), [], []
+
+def draft_poll(
+    client,
+    *,
+    model: str,
+    history: list[dict],
+    now: datetime,
+    kind: str | None = None,
+    rng: random.Random | None = None,
+) -> PollDraft:
+    kind = kind or choose_kind(history, now)
+    asked = {_norm(q) for q in past_questions(history)}
+    system = QUIZ_PROMPT if kind == QUIZ else SURVEY_PROMPT
+    messages: list[dict] = [{"role": "user", "content": build_user_prompt(history, now, kind)}]
+
+    question, options, correct, explanation = "", (), None, ""
+    hard: list[str] = []
+    soft: list[str] = []
     for attempt in range(1, MAX_ATTEMPTS + 1):
         response = client.messages.create(
-            model=model, max_tokens=MAX_TOKENS, system=SYSTEM_PROMPT, messages=messages, **request_options(model)
+            model=model, max_tokens=MAX_TOKENS, system=system, messages=messages, **request_options(model)
         )
         raw = "".join(b.text for b in response.content if getattr(b, "type", "") == "text")
         truncated = getattr(response, "stop_reason", None) == "max_tokens"
 
         unparsable = False
         try:
-            question, options = parse_poll(raw)
-            hard, soft = validate_poll(question, options, asked)
+            if kind == QUIZ:
+                question, options, correct, explanation = parse_quiz(raw)
+            else:
+                question, options = parse_poll(raw)
+            hard, soft = validate_poll(question, options, asked, kind=kind, correct=correct, explanation=explanation)
         except ValueError as exc:  # includes json.JSONDecodeError
-            question, options, soft, unparsable = "", (), [], True
-            hard = [f"Reply was not valid JSON with 'question' and 'options' ({exc})."]
+            question, options, correct, explanation, soft, unparsable = "", (), None, "", [], True
+            hard = [f"Reply was not valid JSON in the required shape ({exc})."]
         if truncated:
             hard.append("Reply was cut off at the token limit.")
 
         issues = hard + soft
         if not issues:
-            log.info("Poll accepted on attempt %d", attempt)
-            return PollDraft(question, options)
+            log.info("%s accepted on attempt %d", kind.capitalize(), attempt)
+            return _finish(kind, question, options, correct, explanation, rng)
 
         log.warning(
-            "Poll attempt %d issues: %s (stop_reason=%s, reply starts: %r)",
-            attempt, " | ".join(issues), getattr(response, "stop_reason", None), raw[:200],
+            "%s attempt %d issues: %s (stop_reason=%s, reply starts: %r)",
+            kind.capitalize(), attempt, " | ".join(issues), getattr(response, "stop_reason", None), raw[:200],
         )
         if attempt < MAX_ATTEMPTS:
             if unparsable or truncated:
@@ -174,6 +282,13 @@ def draft_poll(client, *, model: str, history: list[dict], now: datetime) -> Pol
                 })
 
     if hard:
-        raise DraftError("Poll failed validation: " + " | ".join(hard))
-    log.warning("Publishing poll with unresolved style issues: %s", " | ".join(soft))
+        raise DraftError(f"{kind.capitalize()} failed validation: " + " | ".join(hard))
+    log.warning("Publishing %s with unresolved style issues: %s", kind, " | ".join(soft))
+    return _finish(kind, question, options, correct, explanation, rng)
+
+
+def _finish(kind, question, options, correct, explanation, rng) -> PollDraft:
+    if kind == QUIZ:
+        options, correct = shuffled(options, correct, rng or random.Random())
+        return PollDraft(question, options, QUIZ, correct, explanation)
     return PollDraft(question, options)

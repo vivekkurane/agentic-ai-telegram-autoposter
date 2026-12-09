@@ -64,6 +64,8 @@ def _record(history: list[dict], now: datetime, pillar: Pillar, slot: str, draft
         entry["notes"] = list(draft.notes)
     if getattr(draft, "try_it", ""):
         entry["try_it"] = draft.try_it
+    if pillar.is_poll:
+        entry["kind"] = draft.kind  # survey or quiz: the next poll takes the other one
     history.append(entry)
 
 
