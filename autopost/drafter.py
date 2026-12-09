@@ -10,6 +10,7 @@ import anthropic
 from . import history as history_mod
 from .caption import add_notes_link, build_caption, parse_post, spec_issues
 from .card import CardSpec, label_text, render_card
+from .icons import ICON_NAMES
 from .notes_page import NotesError, NotesPage, create_page
 from .pillars import Pillar, to_ist
 from .research import Source
@@ -64,7 +65,9 @@ def with_image(draft: Draft, pillar: Pillar, handle: str) -> Draft:
     if draft.card is None:
         return draft
     try:
-        image = render_card(draft.card, tag=label_text(pillar.label), pillar_key=pillar.key, handle=handle)
+        image = render_card(
+            draft.card, tag=label_text(pillar.label), pillar_key=pillar.key, handle=handle, try_it=draft.try_it
+        )
     except Exception as exc:  # a missing font or odd text must not cost a post
         log.warning("Info card could not be drawn (%s); the post will be text only.", exc)
         return draft
@@ -118,8 +121,10 @@ STANDARD_SPEC = """REPLY FORMAT: one JSON object with exactly these fields.
   "hashtags": ["#Tag1", "#Tag2"],
   "card": {
     "title": "at most 55 characters",
+    "highlight": ["1 to 3 key words copied exactly from the title"],
     "subtitle": "one line, at most 100 characters",
-    "points": [{"head": "at most 28 characters, no numbering", "body": "at most 90 characters"}],
+    "flow": ["optional stage 1", "stage 2", "stage 3"],
+    "points": [{"head": "at most 28 characters, no numbering", "body": "at most 90 characters", "icon": "icon_name"}],
     "code": ["optional command or code line copied from the material"]
   }
 }
@@ -132,7 +137,13 @@ Field rules:
 - hashtags: 2 or 3, CamelCase, no spaces (for example "#AIAgents", "#MCP").
 - card: the visual notes that go deeper than the caption. 3 or 4 points that explain how it works or the steps to
   use it, in order. Do not repeat the bullets word for word. "code" holds at most 3 lines of at most 56 characters,
-  copied from the material, or an empty list."""
+  copied from the material, or an empty list.
+- card.highlight: the 1 to 3 most important words of the title, spelled exactly as in the title (they are shown in yellow).
+- card.flow: ONLY when the topic is a pipeline or sequence of stages (an agent loop, a request path, a build
+  process): 3 to 5 stage names, each at most 16 characters, in order, using terms from the material. Otherwise [].
+- card.points[].icon: one icon name per point that fits its meaning, chosen ONLY from this list: ICON_LIST.""".replace(
+    "ICON_LIST", ", ".join(ICON_NAMES)
+)
 
 NOTES_SPEC = """
 Also add this field for readers who want more depth. It becomes a full-length notes page linked from the post:

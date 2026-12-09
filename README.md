@@ -196,4 +196,8 @@ and set `TELEGRAM_CHANNEL_ID` to your own numeric user id: "publish" then lands 
 - Social-feed sites (Instagram, Facebook, TikTok, Pinterest) are excluded from general searches.
 - The caption is short on purpose (the card carries the detail), so the 180–240 word target in
   `REQUIREMENTS.md` no longer applies: captions are checked for 60–170 words and 1024 characters.
-- AI-generated artwork is not used: the cards are drawn by code so the text is never garbled.
+- The cards are drawn by code, so the text is never garbled. Each has a highlighted title, coloured step
+  panels with icons, an optional flow diagram for pipelines, a code panel and a yellow "Try it" bar. Icons come
+  from the bundled Material Icons font (Apache 2.0, licence in `assets/fonts/`). The model picks icon names from
+  a fixed list in `autopost/icons.py`; an unknown icon, flow or highlight is dropped and the card still draws.
+  If the richer layout cannot fit long content at a readable size, the simpler layout is used.

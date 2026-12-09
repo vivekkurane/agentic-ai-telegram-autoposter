@@ -14,6 +14,7 @@ from datetime import datetime
 from .caption import MAX_HASHTAGS, NUMBER_EMOJI, normalize_hashtags
 from .card import CardSpec, label_text, parse_card, render_card, squash
 from .drafter import MAX_ATTEMPTS, MAX_TOKENS, DraftError, request_options
+from .icons import ICON_NAMES
 from .jsonutil import extract_json
 from .pillars import Pillar, to_ist
 from .poll import recent_posts
@@ -43,13 +44,16 @@ Shape:
   "intro": "one or two short lines on what the set covers",
   "cards": [{
     "title": "at most 55 characters",
+    "highlight": ["1 to 3 key words copied exactly from the title"],
     "subtitle": "one line to remember, at most 100 characters",
-    "points": [{"head": "at most 28 characters, no numbering", "body": "at most 90 characters"}],
+    "points": [{"head": "at most 28 characters, no numbering", "body": "at most 90 characters", "icon": "icon_name"}],
     "code": ["optional command copied from the lessons, at most 3 lines of 56 characters"]
   }],
   "hashtags": ["#Tag1", "#Tag2"]
 }
-Each card has 3 or 4 points. Give 2 or 3 hashtags, CamelCase."""
+Each card has 3 or 4 points. Give 2 or 3 hashtags, CamelCase. Each point's icon is chosen ONLY from this list: ICON_LIST.""".replace(
+    "ICON_LIST", ", ".join(ICON_NAMES)
+)
 
 
 @dataclass(frozen=True)

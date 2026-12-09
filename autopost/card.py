@@ -8,10 +8,15 @@ import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 
+from .icons import FONT_FILE as ICON_FONT
+from .icons import icon_char
+
 TITLE_MAX, SUBTITLE_MAX = 60, 110
 HEAD_MAX, BODY_MAX = 30, 95
 POINTS_MIN, POINTS_MAX = 3, 5  # posts ask for 3-4 (readable on a phone); the roundup card has 5
 CODE_LINES_MAX, CODE_WIDTH_MAX = 3, 56
+FLOW_MIN, FLOW_MAX, FLOW_LABEL_MAX = 3, 5, 16  # the optional flow diagram: 3-5 short stage names
+HIGHLIGHT_MAX = 3  # words of the title shown in yellow
 
 
 class CardError(ValueError):
@@ -22,6 +27,7 @@ class CardError(ValueError):
 class Point:
     head: str
     body: str
+    icon: str = ""  # a name from icons.ICONS; empty means the point is numbered instead
 
 
 @dataclass(frozen=True)
@@ -30,6 +36,8 @@ class CardSpec:
     subtitle: str
     points: tuple[Point, ...]
     code: tuple[str, ...] = ()
+    flow: tuple[str, ...] = ()  # optional pipeline diagram: 3-5 stage names, drawn as boxes joined by arrows
+    highlight: tuple[str, ...] = ()  # words of the title drawn in yellow
 
 
 def squash(text: object) -> str:
@@ -71,7 +79,8 @@ def parse_card(data: object) -> tuple[CardSpec | None, list[str]]:
             issues.append(f"Card point head is {len(head)} characters; max {HEAD_MAX}: {head[:24]}...")
         if len(body) > BODY_MAX:
             issues.append(f"Card point body is {len(body)} characters; max {BODY_MAX}: {body[:24]}...")
-        points.append(Point(head, body))
+        icon = squash(raw.get("icon")).lower()
+        points.append(Point(head, body, icon if icon_char(icon) else ""))  # an unknown icon is dropped, not an error
     if not POINTS_MIN <= len(points) <= POINTS_MAX:
         issues.append(f"Card has {len(points)} points; it needs {POINTS_MIN} to {POINTS_MAX}.")
 
@@ -88,7 +97,31 @@ def parse_card(data: object) -> tuple[CardSpec | None, list[str]]:
 
     if issues:
         return None, issues
-    return CardSpec(title, subtitle, tuple(points), tuple(code)), []
+    return CardSpec(title, subtitle, tuple(points), tuple(code), _flow(data.get("flow")), _highlight(data.get("highlight"), title)), []
+
+
+def _flow(raw: object) -> tuple[str, ...]:
+    """Stage names for the flow diagram. Anything unusable simply means no diagram."""
+    if not isinstance(raw, list):
+        return ()
+    labels = tuple(squash(item) for item in raw if isinstance(item, str) and squash(item))
+    if not FLOW_MIN <= len(labels) <= FLOW_MAX or any(len(label) > FLOW_LABEL_MAX for label in labels):
+        return ()
+    return labels
+
+
+def _highlight(raw: object, title: str) -> tuple[str, ...]:
+    """Title words to show in yellow: only words that really are in the title."""
+    if not isinstance(raw, list):
+        return ()
+    words = {w.lower().strip(".,:;!?\"'()") for w in title.split()}
+    chosen: list[str] = []
+    for item in raw:
+        phrase = squash(item)  # a single word or a short phrase: every word of it must be in the title
+        parts = [w.lower().strip(".,:;!?\"'()") for w in phrase.split()]
+        if parts and len(parts) <= 3 and all(p in words for p in parts) and phrase not in chosen:
+            chosen.append(phrase)
+    return tuple(chosen[:HIGHLIGHT_MAX])
 
 
 def card_from_items(headline: str, intro: str, items: list[tuple[str, str]]) -> CardSpec:
@@ -194,8 +227,8 @@ def _background(accent: tuple, size: tuple = (WIDTH, HEIGHT)):
     return Image.alpha_composite(image.convert("RGBA"), glow).convert("RGB")
 
 
-def _compose(card: CardSpec, tag: str, accent: tuple, handle: str, scale: float, base, page: str = ""):
-    """Draw the card at one scale. Returns (image, y where the content ends, y limit)."""
+def _compose_plain(card: CardSpec, tag: str, accent: tuple, handle: str, scale: float, base, page: str = ""):
+    """The original simple layout: numbered list, no panels. Last resort when the richer layout cannot fit."""
     from PIL import ImageDraw
 
     image = base.copy()
@@ -280,8 +313,190 @@ def _compose(card: CardSpec, tag: str, accent: tuple, handle: str, scale: float,
     return image, y, limit
 
 
-def render_card(card: CardSpec, *, tag: str, pillar_key: str, handle: str, page: str = "") -> bytes:
-    """Draw the info card and return it as PNG bytes. Raises CardError when it cannot be drawn."""
+PALETTE = ((56, 189, 248), (52, 211, 153), (167, 139, 250), (251, 146, 60))  # blue, green, purple, orange
+YELLOW, INK = (250, 204, 21), (17, 24, 39)
+MIN_RICH_SCALE = 0.78  # below this the panels' text gets too small for a phone: use the next layout instead
+
+
+def _tint(color: tuple, strength: float) -> tuple:
+    """The colour mixed into the card's dark background: a faint fill (low strength) or a soft border (high)."""
+    return tuple(round(b + (c - b) * strength) for b, c in zip((14, 20, 42), color))
+
+
+def _title_words(title: str, highlight: tuple[str, ...]) -> set[str]:
+    words: set[str] = set()
+    for phrase in highlight:
+        words.update(w.lower().strip(".,:;!?\"'()") for w in phrase.split())
+    return words
+
+
+def _draw_title_line(draw, x: int, y: int, line: str, font, highlighted: set[str], base=WHITE, mark=YELLOW) -> None:
+    """One line of title text, with the highlighted words in yellow."""
+    if not highlighted:
+        draw.text((x, y), line, font=font, fill=base)
+        return
+    space = draw.textlength(" ", font=font)
+    for word in line.split(" "):
+        colour = mark if word.lower().strip(".,:;!?\"'()") in highlighted else base
+        draw.text((x, y), word, font=font, fill=colour)
+        x += draw.textlength(word, font=font) + space
+
+
+def _glyph(draw, center: tuple, name: str, px: int, fill) -> bool:
+    """Draw an icon centred on a point. False (nothing drawn) when the icon is unknown or the font is missing."""
+    char = icon_char(name)
+    if not char:
+        return False
+    try:
+        draw.text(center, char, font=_font(ICON_FONT, px, 400), fill=fill, anchor="mm")
+    except CardError:
+        return False
+    return True
+
+
+def _compose_rich(card: CardSpec, tag: str, accent: tuple, handle: str, scale: float, base, page: str,
+                  try_it: str, with_flow: bool, with_bar: bool):
+    """The infographic layout: highlighted title, flow strip, coloured step panels with icons, Try-it bar."""
+    from PIL import ImageDraw
+
+    image = base.copy()
+    draw = ImageDraw.Draw(image)
+    width = WIDTH - 2 * MARGIN
+    limit = HEIGHT - MARGIN - FOOTER_HEIGHT
+
+    def size(n: float) -> int:
+        return max(12, round(n * scale))
+
+    # Category pill and page number
+    tag_font = _font(SANS, 26, 600)
+    tag_text = label_text(tag).upper()
+    pill_w = round(draw.textlength(tag_text, font=tag_font)) + 48
+    draw.rounded_rectangle((MARGIN, MARGIN, MARGIN + pill_w, MARGIN + 56), radius=28, fill=tuple(c // 4 + 8 for c in accent))
+    draw.text((MARGIN + 24, MARGIN + 28), tag_text, font=tag_font, fill=accent, anchor="lm")
+    if page:
+        draw.text((WIDTH - MARGIN, MARGIN + 28), page, font=_font(SANS, 30, 600), fill=MUTED, anchor="rm")
+    y = MARGIN + 56 + 40
+
+    # Title (at most 3 lines) with the highlighted words in yellow
+    title_font = _font(SANS, size(80), 700)
+    title_lines = _wrap(draw, drawable_text(card.title), title_font, width)
+    if len(title_lines) > 3:
+        return image, limit + 1, limit
+    marked = _title_words(drawable_text(card.title), tuple(drawable_text(h) for h in card.highlight))
+    for line in title_lines:
+        _draw_title_line(draw, MARGIN, y, line, title_font, marked)
+        y += round(title_font.size * 1.14)
+    y += 12
+
+    # Subtitle (at most 2 lines)
+    if card.subtitle:
+        sub_font = _font(SANS, size(34), 400)
+        sub_lines = _wrap(draw, drawable_text(card.subtitle), sub_font, width)
+        if len(sub_lines) > 2:
+            return image, limit + 1, limit
+        for line in sub_lines:
+            draw.text((MARGIN, y), line, font=sub_font, fill=MUTED)
+            y += round(sub_font.size * 1.35)
+    y += size(26)
+
+    # Flow strip: stage boxes joined by arrows
+    if with_flow and card.flow:
+        count = len(card.flow)
+        gap = size(44)
+        box_w = (width - gap * (count - 1)) // count
+        flow_font = _font(SANS, size(28), 700)
+        wrapped = [_wrap(draw, drawable_text(label), flow_font, box_w - 28) for label in card.flow]
+        if any(len(lines) > 2 for lines in wrapped):
+            return image, limit + 1, limit
+        box_h = size(112)
+        for i, lines in enumerate(wrapped):
+            x0 = MARGIN + i * (box_w + gap)
+            colour = PALETTE[i % len(PALETTE)]
+            draw.rounded_rectangle((x0, y, x0 + box_w, y + box_h), radius=22, fill=_tint(colour, 0.16), outline=colour, width=3)
+            top = y + (box_h - len(lines) * round(flow_font.size * 1.2)) / 2
+            for n, line in enumerate(lines):
+                draw.text((x0 + box_w / 2, top + n * round(flow_font.size * 1.2)), line, font=flow_font, fill=WHITE, anchor="ma")
+            if i < count - 1:  # arrow head between this box and the next
+                ax, ay = x0 + box_w + gap / 2, y + box_h / 2
+                draw.polygon([(ax - 9, ay - 14), (ax + 11, ay), (ax - 9, ay + 14)], fill=SOFT)
+        y += box_h + size(30)
+
+    # Step panels: icon circle, bold heading, one short line
+    pad, circle = size(26), size(84)
+    text_x = MARGIN + pad + circle + size(24)
+    text_w = WIDTH - MARGIN - pad - text_x
+    head_font, body_font, number_font = _font(SANS, size(40), 600), _font(SANS, size(31), 400), _font(SANS, size(40), 700)
+    for number, point in enumerate(card.points, 1):
+        colour = PALETTE[(number - 1) % len(PALETTE)]
+        head_lines = _wrap(draw, drawable_text(point.head), head_font, text_w)
+        body_lines = _wrap(draw, drawable_text(point.body), body_font, text_w)
+        text_h = len(head_lines) * round(head_font.size * 1.2) + 6 + len(body_lines) * round(body_font.size * 1.38)
+        panel_h = max(circle, text_h) + 2 * pad
+        draw.rounded_rectangle((MARGIN, y, WIDTH - MARGIN, y + panel_h), radius=26, fill=_tint(colour, 0.10), outline=_tint(colour, 0.65), width=3)
+        centre = (MARGIN + pad + circle / 2, y + pad + circle / 2)
+        draw.ellipse((centre[0] - circle / 2, centre[1] - circle / 2, centre[0] + circle / 2, centre[1] + circle / 2), fill=colour)
+        if not (point.icon and _glyph(draw, centre, point.icon, round(circle * 0.62), INK)):
+            draw.text(centre, str(number), font=number_font, fill=INK, anchor="mm")
+        ty = y + pad
+        for line in head_lines:
+            draw.text((text_x, ty), line, font=head_font, fill=WHITE)
+            ty += round(head_font.size * 1.2)
+        ty += 6
+        for line in body_lines:
+            draw.text((text_x, ty), line, font=body_font, fill=SOFT)
+            ty += round(body_font.size * 1.38)
+        y += panel_h + size(18)
+
+    # Command / code block
+    if card.code:
+        code_font = _font(MONO, min(26, size(26)), 400)
+        line_h = round(code_font.size * 1.55)
+        panel_h = 2 * 30 + len(card.code) * line_h
+        draw.rounded_rectangle((MARGIN, y, WIDTH - MARGIN, y + panel_h), radius=22, fill=CODE_BG, outline=PANEL, width=2)
+        draw.rounded_rectangle((MARGIN, y + 22, MARGIN + 6, y + panel_h - 22), radius=3, fill=accent)
+        for i, line in enumerate(card.code):
+            draw.text((MARGIN + 34, y + 30 + i * line_h), line, font=code_font, fill=CODE_TEXT)
+        y += panel_h + size(18)
+
+    # "Try it" bar
+    if with_bar and try_it:
+        bar_font = _font(SANS, size(31), 600)
+        text = "Try it: " + drawable_text(try_it)
+        bar_icon = size(64)
+        bar_text_x = MARGIN + size(26) + bar_icon + size(22)
+        lines = _wrap(draw, text, bar_font, WIDTH - MARGIN - size(26) - bar_text_x)
+        if len(lines) > 2:
+            return image, limit + 1, limit
+        bar_h = max(bar_icon, len(lines) * round(bar_font.size * 1.3)) + 2 * size(22)
+        draw.rounded_rectangle((MARGIN, y, WIDTH - MARGIN, y + bar_h), radius=26, fill=YELLOW)
+        _glyph(draw, (MARGIN + size(26) + bar_icon / 2, y + bar_h / 2), "lightbulb", round(bar_icon * 0.9), INK)
+        top = y + (bar_h - len(lines) * round(bar_font.size * 1.3)) / 2
+        for n, line in enumerate(lines):
+            draw.text((bar_text_x, top + n * round(bar_font.size * 1.3)), line, font=bar_font, fill=INK)
+        y += bar_h
+
+    # Footer
+    foot_y = HEIGHT - MARGIN
+    rule_y = foot_y - FOOTER_HEIGHT + 24
+    draw.line([(MARGIN, rule_y), (WIDTH - MARGIN, rule_y)], fill=PANEL, width=2)
+    mark_w = 44 if _glyph(draw, (MARGIN + 20, foot_y - 32), "send", 40, accent) else 0
+    draw.text((MARGIN + mark_w, foot_y - 20), handle, font=_font(SANS, 34, 700), fill=accent, anchor="ls")
+    draw.text((WIDTH - MARGIN, foot_y - 20), "Save  |  Forward to an AI builder", font=_font(SANS, 26, 400), fill=MUTED, anchor="rs")
+    return image, y, limit
+
+
+def _png(image) -> bytes:
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG", optimize=True)
+    return buffer.getvalue()
+
+
+def render_card(card: CardSpec, *, tag: str, pillar_key: str, handle: str, page: str = "", try_it: str = "") -> bytes:
+    """Draw the info card and return it as PNG bytes. Raises CardError when it cannot be drawn.
+
+    The richer layout is tried first, dropping the flow strip and then the "Try it" bar when the content is too
+    long; if none of those fit at a readable size, the original simple layout is used.
+    """
     try:
         import PIL  # noqa: F401
     except ImportError as exc:
@@ -289,12 +504,21 @@ def render_card(card: CardSpec, *, tag: str, pillar_key: str, handle: str, page:
 
     accent = ACCENTS.get(pillar_key, DEFAULT_ACCENT)
     base = _background(accent)
+    layouts = [(True, True), (True, False), (False, True), (False, False)]
+    seen: set[tuple] = set()
+    for with_flow, with_bar in layouts:
+        key = (with_flow and bool(card.flow), with_bar and bool(try_it))
+        if key in seen:
+            continue
+        seen.add(key)
+        for scale in (s for s in SCALES if s >= MIN_RICH_SCALE):
+            image, end_y, limit = _compose_rich(card, tag, accent, handle, scale, base, page, try_it, with_flow, with_bar)
+            if end_y <= limit:
+                return _png(image)
     for scale in SCALES:
-        image, end_y, limit = _compose(card, tag, accent, handle, scale, base, page)
+        image, end_y, limit = _compose_plain(card, tag, accent, handle, scale, base, page)
         if end_y <= limit:
-            buffer = io.BytesIO()
-            image.save(buffer, "PNG", optimize=True)
-            return buffer.getvalue()
+            return _png(image)
     raise CardError("the card text does not fit on the card")
 
 
@@ -313,8 +537,10 @@ def card_to_dict(card: CardSpec) -> dict:
     return {
         "title": card.title,
         "subtitle": card.subtitle,
-        "points": [{"head": p.head, "body": p.body} for p in card.points],
+        "points": [{"head": p.head, "body": p.body, **({"icon": p.icon} if p.icon else {})} for p in card.points],
         "code": list(card.code),
+        **({"flow": list(card.flow)} if card.flow else {}),
+        **({"highlight": list(card.highlight)} if card.highlight else {}),
     }
 
 
@@ -360,8 +586,9 @@ def _compose_wide(card: CardSpec, tag: str, accent: tuple, handle: str, scale: f
     title_lines = _wrap(draw, drawable_text(card.title), title_font, width)
     if len(title_lines) > 2:
         return image, limit + 1, limit
+    marked = _title_words(drawable_text(card.title), tuple(drawable_text(h) for h in card.highlight))
     for line in title_lines:
-        draw.text((margin, y), line, font=title_font, fill=WHITE)
+        _draw_title_line(draw, margin, y, line, title_font, marked)
         y += round(title_font.size * 1.14)
     y += 8
 
@@ -377,8 +604,11 @@ def _compose_wide(card: CardSpec, tag: str, accent: tuple, handle: str, scale: f
     head_font, body_font, number_font = _font(SANS, size(30), 600), _font(SANS, size(24), 400), _font(SANS, size(24), 700)
     for number, point in enumerate(card.points[:WIDE_POINTS], 1):
         row = y
-        draw.ellipse((margin, row, margin + bullet, row + bullet), fill=accent)
-        draw.text((margin + bullet / 2, row + bullet / 2), str(number), font=number_font, fill=BG_TOP, anchor="mm")
+        colour = PALETTE[(number - 1) % len(PALETTE)]
+        draw.ellipse((margin, row, margin + bullet, row + bullet), fill=colour)
+        centre = (margin + bullet / 2, row + bullet / 2)
+        if not (point.icon and _glyph(draw, centre, point.icon, round(bullet * 0.62), INK)):
+            draw.text(centre, str(number), font=number_font, fill=INK, anchor="mm")
         draw.text((text_x, y), _one_line(draw, drawable_text(point.head), head_font, WIDE_WIDTH - margin - text_x),
                   font=head_font, fill=WHITE)
         y += round(head_font.size * 1.2)
