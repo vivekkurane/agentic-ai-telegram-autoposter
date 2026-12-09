@@ -19,7 +19,7 @@ from autopost.alerts import notify_failure
 from autopost.approval import Decision, review
 from autopost.cheatsheet import KINDS, CheatSheetDraft, draft_cheatsheet, week_lessons
 from autopost.card import card_to_dict
-from autopost.config import Config, ConfigError, load_config
+from autopost.config import DEFAULT_HISTORY_PATH, Config, ConfigError, load_config
 from autopost.svgcard import with_svg_image
 from autopost.drafter import Draft, DraftError, draft_post, with_image, with_notes_page
 from autopost.pillars import PILLARS, SLOT_LABEL, SLOTS, Pillar, pillar_for, slot_for, to_ist
@@ -52,6 +52,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--start-here", action="store_true", help="Preview the pinned welcome post in the admin chat.")
     parser.add_argument("--publish", action="store_true", help="With --start-here: post it to the channel and pin it.")
     parser.add_argument("--sharing-kit", action="store_true", help="Send LinkedIn / X / Reddit posts about this week's best lesson to the admin.")
+    parser.add_argument("--record-manual", action="store_true", help="Record a post made and sent by hand (needs --headline), so the bot does not repeat the topic.")
+    parser.add_argument("--headline", help="With --record-manual: the headline of the post that was sent.")
+    parser.add_argument("--url", action="append", default=[], help="With --record-manual: a source link of that post (repeatable).")
     parser.add_argument("--growth-report", action="store_true", help="Print the subscriber growth report and exit.")
     return parser.parse_args()
 
@@ -256,6 +259,24 @@ def _sharing_kit_command() -> int:
     return 0 if ok else 1
 
 
+def _record_manual(headline: str | None, urls: list[str], now: datetime | None = None) -> int:
+    """Remember a post sent by hand (from the Telegram studio skill) so the bot never covers the same topic or link."""
+    headline = (headline or "").strip()
+    if not headline:
+        log.error("--record-manual needs --headline")
+        return 2
+    path = os.getenv("HISTORY_PATH", "").strip() or DEFAULT_HISTORY_PATH
+    history = history_mod.load_history(path)
+    when = to_ist(now or datetime.now(timezone.utc))
+    history.append({
+        "date": when.date().isoformat(), "slot": "manual", "pillar": "manual", "headline": headline,
+        "urls": [u.strip() for u in urls if u.strip()], "status": "published",
+    })
+    history_mod.save_history(path, history)
+    print(f"Recorded: {headline}")
+    return 0
+
+
 def _start_here(publish: bool) -> int:
     """The one-off pinned welcome post: previewed in the admin chat, then posted and pinned on request."""
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
@@ -292,6 +313,8 @@ def run() -> int:
         return _start_here(args.publish)
     if args.sharing_kit:
         return _sharing_kit_command()
+    if args.record_manual:
+        return _record_manual(args.headline, args.url)
     if args.growth_report:
         print(growth.report(growth.load_samples(os.getenv("SUBSCRIBERS_PATH", "").strip() or growth.DEFAULT_PATH)))
         return 0

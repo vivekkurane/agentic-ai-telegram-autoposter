@@ -15,6 +15,7 @@ from .card import CardSpec, label_text, parse_card, render_card, squash
 from .drafter import MAX_ATTEMPTS, MAX_TOKENS, DraftError, request_options
 from .icons import ICON_NAMES
 from .jsonutil import extract_json
+from .notespdf import build_pdf, pdf_filename
 from .pillars import Pillar, to_ist
 from .poll import recent_posts
 from .validate import CAPTION_MAX_CHARS, HEADLINE_MAX_WORDS, check_markup, footer_for, visible_length
@@ -116,6 +117,8 @@ class CheatSheetDraft:
     headline: str
     cards: tuple[CardSpec, ...]
     images: tuple[bytes, ...] = ()
+    pdf: bytes | None = None  # the same cards as a downloadable PDF, sent right after the album
+    pdf_name: str = ""
 
     # Same shape as drafter.Draft, so history, approval and publishing treat all drafts alike.
     @property
@@ -133,9 +136,20 @@ class CheatSheetDraft:
         if len(self.images) < 2:
             return tg.send_message(chat_id, self.text, reply_markup)
         first = tg.send_media_group(chat_id, list(self.images), self.text)
+        self._send_pdf(tg, chat_id)
         if reply_markup:
             return tg.send_message(chat_id, "☝️ The cheat-sheet album is above. Publish it?", reply_markup)
         return first
+
+
+    def _send_pdf(self, tg, chat_id: str) -> None:
+        """The PDF is a bonus: if it cannot be sent, the album is already out and nothing else is lost."""
+        if not self.pdf:
+            return
+        try:
+            tg.send_document(chat_id, self.pdf, self.pdf_name or "notes.pdf", "📄 The same notes as a PDF. Save it or forward it.")
+        except Exception as exc:
+            log.warning("Could not send the PDF (%s); the album is already posted.", exc)
 
 
 def week_lessons(history: list[dict], now: datetime, days: int = LOOKBACK_DAYS) -> list[dict]:
@@ -302,4 +316,10 @@ def _finish(spec: Spec, caption: str, handle: str, pillar: Pillar) -> CheatSheet
         )
     except Exception as exc:  # the cheat sheet then goes out as its text caption, never lost
         log.warning("Cheat-sheet cards could not be drawn (%s); posting text only.", exc)
-    return CheatSheetDraft(caption, spec.headline, spec.cards, images)
+    pdf, pdf_name = None, ""
+    try:
+        pdf = build_pdf(spec.headline, spec.intro, spec.cards, pillar_key=pillar.key, handle=handle, tag=label_text(pillar.label))
+        pdf_name = pdf_filename(spec.headline)
+    except Exception as exc:  # the PDF is a bonus: the album goes out without it
+        log.warning("The notes PDF could not be built (%s); posting the album only.", exc)
+    return CheatSheetDraft(caption, spec.headline, spec.cards, images, pdf, pdf_name)

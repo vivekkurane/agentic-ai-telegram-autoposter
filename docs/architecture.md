@@ -19,7 +19,7 @@ flowchart TD
     MAIN --> KIND{"Pillar type"}
 
     KIND -->|"repos / workflows / research / roundup"| RES["Tavily research<br/>unseen URLs only, backup key"]
-    KIND -->|"Sunday am, evening slots"| CHEAT["Cheat sheet, interview prep,<br/>study notes from saved lessons"]
+    KIND -->|"Sunday am, evening slots"| CHEAT["Cheat sheet, interview prep,<br/>study notes + PDF from saved lessons"]
     KIND -->|"Sunday pm"| POLL["Poll: survey or quiz"]
 
     RES --> DRAFT["Claude drafts JSON<br/>(drafter.py)"]
@@ -76,6 +76,6 @@ flowchart LR
 | Research | `autopost/research.py` |
 | Drafting | `autopost/drafter.py`, `caption.py`, `cheatsheet.py`, `poll.py`, `validate.py` |
 | Images | `svgcard.py`, `card.py`, `icons.py`, `imageprompt.py` |
-| Delivery | `publisher.py`, `approval.py`, `notes_page.py` |
+| Delivery | `publisher.py`, `approval.py`, `notes_page.py`, `notespdf.py` |
 | Growth and earning | `growth.py`, `affiliates.py`, `instagram.py`, `sharing.py`, `starthere.py` |
 | State | `history.json`, `subscribers.csv`, `affiliates.json` |

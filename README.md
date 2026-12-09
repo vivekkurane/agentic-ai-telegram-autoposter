@@ -52,6 +52,10 @@ lessons the channel already published in the last 14 days (no web research, so n
   prep, research for study notes), so a slot is never lost. Run one any time with `--pillar interview` or
   `--pillar studynotes`.
 - Both go through the same Approve / Regenerate / Skip preview, and the Instagram kit sends the cards as a carousel.
+- **PDF:** the cheat sheet, interview prep and study notes are followed by a downloadable A4 PDF of the same cards
+  (cover, one section per card, closing page with the channel link). It is built from the cards, so it adds no new
+  words, uses the bundled fonts (static copies in `assets/fonts/`) and needs the `reportlab` package. If it cannot
+  be built or sent, the album still goes out.
 
 **Sunday 7:00 PM: weekly poll.** Alternates week by week: a one-tap builder **survey**, then a **quiz** with
 one right answer (shuffled) and a short explanation shown after voting. Quizzes are built from the week's
@@ -127,6 +131,16 @@ python main.py --sharing-kit
   before this feature have none; the kit then says to use the Instagram card instead.
 - It needs at least two topic posts (tool, workflow or research) in the last 7 days. `SHARING_KIT=false`
   turns the Sunday automatic kit off.
+
+## Posts made by hand (Telegram studio skill)
+
+For one-off packages (a carousel, notes PDF, HTML explainer, quiz) Claude can build them on request with the
+`agenticai-telegram` skill into `telegram/` (git-ignored) and post them only after you approve that package.
+Afterwards record the post, so the bot does not repeat the topic or link:
+
+```powershell
+python main.py --record-manual --headline "RAG in 5 cards" --url https://example.com/source
+```
 
 ## Pinned "Start here" post
 
