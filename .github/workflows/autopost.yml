@@ -82,5 +82,15 @@ jobs:
             echo "No history changes to commit."
           else
             git commit -m "chore: update history and subscriber log [skip ci]"
-            git push
+            # Other commits may have landed on main while this run waited for approval: rebase and retry.
+            pushed=false
+            for attempt in 1 2 3 4 5; do
+              if git pull --rebase -q && git push; then pushed=true; break; fi
+              echo "Push attempt $attempt failed; retrying"
+              sleep $((attempt * 3))
+            done
+            if [ "$pushed" != true ]; then
+              echo "::error::Could not push the history update"
+              exit 1
+            fi
           fi

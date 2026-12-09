@@ -8,5 +8,13 @@
       "https://global.fujitsu/en-global/pr/news/2026/12/04-02"
     ],
     "status": "published"
+  },
+  {
+    "date": "2026-12-09",
+    "slot": "am",
+    "pillar": "research",
+    "headline": "MuddleBench: Testing When Agents Should Ask or Act",
+    "urls": [],
+    "status": "published"
   }
 ]
