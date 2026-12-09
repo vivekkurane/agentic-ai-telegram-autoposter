@@ -20,6 +20,7 @@ from autopost.approval import Decision, review
 from autopost.cheatsheet import MIN_LESSONS, CheatSheetDraft, draft_cheatsheet, week_lessons
 from autopost.card import card_to_dict
 from autopost.config import Config, ConfigError, load_config
+from autopost import aiimage
 from autopost.drafter import Draft, DraftError, draft_post, with_image, with_notes_page
 from autopost.pillars import PILLARS, SLOT_LABEL, SLOTS, Pillar, pillar_for, slot_for, to_ist
 from autopost.poll import PollDraft, draft_poll
@@ -51,6 +52,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--start-here", action="store_true", help="Preview the pinned welcome post in the admin chat.")
     parser.add_argument("--publish", action="store_true", help="With --start-here: post it to the channel and pin it.")
     parser.add_argument("--sharing-kit", action="store_true", help="Send LinkedIn / X / Reddit posts about this week's best lesson to the admin.")
+    parser.add_argument("--ai-image", action="store_true", help="With --dry-run: also make the AI image (it costs money).")
+    parser.add_argument("--test-ai-image", action="store_true", help="Make one AI image, check it and send it to the admin chat.")
     parser.add_argument("--growth-report", action="store_true", help="Print the subscriber growth report and exit.")
     return parser.parse_args()
 
@@ -97,7 +100,7 @@ def _resolve_pillar(pillar: Pillar, history: list[dict], now: datetime) -> Pilla
     return pillar
 
 
-def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pillar) -> int:
+def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pillar, use_ai_image: bool = False) -> int:
     history = history_mod.load_history(config.history_path)
     seen = history_mod.seen_urls(history)
 
@@ -105,6 +108,9 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
 
     pillar = _resolve_pillar(pillar, history, now)
     affiliates = load_affiliates(os.getenv("AFFILIATES_PATH", "").strip() or DEFAULT_AFFILIATES_PATH)
+
+    # AI images: only when switched on with a key. A dry run needs --ai-image because every image costs money.
+    image_settings = aiimage.settings_from_env() if (not dry_run or use_ai_image) else None
 
     growth_note = ""
     if not dry_run and config.telegram_bot_token and config.telegram_channel_id:
@@ -146,6 +152,7 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
             if not dry_run:  # a dry run publishes nothing, and a Telegraph page is public
                 draft = with_notes_page(draft, config.channel_handle)
             draft = with_affiliate(draft, affiliates, pillar, history + extra_history, now)
+            draft = aiimage.with_ai_image(draft, pillar, image_settings, client, config.model, now)
             return with_image(draft, pillar, config.channel_handle)
 
     try:
@@ -251,6 +258,52 @@ def _sharing_kit_command() -> int:
     return 0 if ok else 1
 
 
+def _test_ai_image() -> int:
+    """Setup check: one real image from Gemini for a sample card, read back by Claude, sent to the admin chat."""
+    from autopost.card import CardSpec, Point
+    from autopost.imageprompt import build_prompt, expected_texts
+
+    env = dict(os.environ, AI_IMAGES="true")
+    settings = aiimage.settings_from_env(env)
+    if settings is None:
+        log.error("Set GEMINI_API_KEY (in .env or the environment) first.")
+        return 2
+    try:
+        config = load_config(False)
+    except ConfigError as exc:
+        log.error("%s", exc)
+        return 2
+    card = CardSpec(
+        "Debug RAG: Retrieval vs Generation", "Find which half of the pipeline is failing",
+        (Point("Check the chunks", "Print what the retriever returned.", "search"),
+         Point("Judge the answer", "Is it faithful to those chunks?", "fact_check"),
+         Point("Fix the right half", "Retriever or prompt, not both.", "build")),
+        flow=("Query", "Retrieve", "Generate", "Answer"), highlight=("RAG",),
+    )
+    tag, try_it = "Agent workflow", "Log the top 3 chunks for one failing question."
+    try:
+        png = aiimage.generate_image(settings, build_prompt(card, pillar_key="workflows", try_it=try_it))
+    except aiimage.ImageError as exc:
+        print(f"The image service failed: {exc}")
+        return 1
+    problems = aiimage.check_image(
+        anthropic.Anthropic(api_key=config.anthropic_api_key), config.model, png,
+        expected_texts(card, try_it=try_it, tag=tag),
+    )
+    print("Text check: " + ("passed." if not problems else "FAILED: " + "; ".join(problems)))
+    if config.admin_chat_id:
+        tg = Telegram(config.telegram_bot_token)
+        tg.send_photo(config.admin_chat_id, png, "Test AI image (" + ("text check passed" if not problems else "text check FAILED") + ")")
+        print("Image sent to the admin chat.")
+    else:
+        os.makedirs(PREVIEW_DIR, exist_ok=True)
+        path = os.path.join(PREVIEW_DIR, "ai-test.png")
+        with open(path, "wb") as fh:
+            fh.write(png)
+        print(f"Image saved to {path}")
+    return 0 if not problems else 1
+
+
 def _start_here(publish: bool) -> int:
     """The one-off pinned welcome post: previewed in the admin chat, then posted and pinned on request."""
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
@@ -287,6 +340,8 @@ def run() -> int:
         return _start_here(args.publish)
     if args.sharing_kit:
         return _sharing_kit_command()
+    if args.test_ai_image:
+        return _test_ai_image()
     if args.growth_report:
         print(growth.report(growth.load_samples(os.getenv("SUBSCRIBERS_PATH", "").strip() or growth.DEFAULT_PATH)))
         return 0
@@ -313,7 +368,7 @@ def run() -> int:
     )
 
     try:
-        return _execute(config, dry_run, now, slot, pillar)
+        return _execute(config, dry_run, now, slot, pillar, args.ai_image)
     except RunFailed as exc:
         reason = str(exc)
         log.error("%s", reason)
