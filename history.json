@@ -1,1 +1,12 @@
-[]
+[
+  {
+    "date": "2026-12-09",
+    "slot": "am",
+    "pillar": "research",
+    "headline": "Fujitsu PHOTON: Up to 10x Faster Transformer LLMs",
+    "urls": [
+      "https://global.fujitsu/en-global/pr/news/2026/12/04-02"
+    ],
+    "status": "published"
+  }
+]
