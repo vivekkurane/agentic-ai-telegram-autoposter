@@ -30,12 +30,10 @@ flowchart TD
     subgraph EX["Extras"]
         N["Telegraph notes page<br/>(research posts)"]
         A["Affiliate link<br/>(affiliates.json)"]
-        AI["Gemini AI image + Claude check<br/>(optional, off)"]
         CARD["Code-drawn card<br/>(Pillow, icons, flow)"]
     end
     EXTRAS --- N
     EXTRAS --- A
-    EXTRAS --- AI
     EXTRAS --- CARD
 
     EXTRAS --> APPROVE
@@ -51,7 +49,7 @@ flowchart TD
     PUB --> IG["Instagram kit to admin chat<br/>card file + caption"]
     PUB -->|"Sunday am"| SHARE["Sharing kit to admin chat<br/>LinkedIn / X / Reddit + wide card"]
 
-    HIST --> COMMIT["Commit history.json, subscribers.csv,<br/>image_spend.csv (rebase + retry push)"]
+    HIST --> COMMIT["Commit history.json, subscribers.csv<br/>(rebase + retry push)"]
     GROW --> COMMIT
 ```
 
@@ -63,7 +61,6 @@ flowchart LR
     BOT <-->|"drafting, vision check"| ANTH["Anthropic API<br/>claude-sonnet-5-5"]
     BOT -->|"search"| TAV["Tavily"]
     BOT -->|"notes pages"| TPH["Telegraph API"]
-    BOT -.->|"optional images"| GEM["Google Gemini API"]
     BOT <-->|"send, buttons, poll, pin"| TG["Telegram Bot API"]
     TG --> CH["Channel subscribers"]
     TG --> ADM["Admin chat<br/>previews, kits, alerts"]
@@ -78,7 +75,7 @@ flowchart LR
 | Entry and config | `main.py`, `autopost/config.py`, `autopost/pillars.py` |
 | Research | `autopost/research.py` |
 | Drafting | `autopost/drafter.py`, `caption.py`, `cheatsheet.py`, `poll.py`, `validate.py` |
-| Images | `card.py`, `icons.py`, `imageprompt.py`, `aiimage.py` |
+| Images | `card.py`, `icons.py`, `imageprompt.py` |
 | Delivery | `publisher.py`, `approval.py`, `notes_page.py` |
 | Growth and earning | `growth.py`, `affiliates.py`, `instagram.py`, `sharing.py`, `starthere.py` |
-| State | `history.json`, `subscribers.csv`, `image_spend.csv`, `affiliates.json` |
+| State | `history.json`, `subscribers.csv`, `affiliates.json` |

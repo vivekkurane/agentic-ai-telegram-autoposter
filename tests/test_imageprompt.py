@@ -3,7 +3,7 @@ import unittest
 from autopost import instagram
 from autopost.card import CardSpec, Point
 from autopost.drafter import Draft
-from autopost.imageprompt import build_prompt, expected_texts
+from autopost.imageprompt import build_prompt
 
 CARD = CardSpec(
     "Debug RAG: retrieval vs generation", "Test each stage on its own",
@@ -41,13 +41,6 @@ class PromptTests(unittest.TestCase):
         card = CardSpec("Fast 🚀 agents", "s", CARD.points[:3])
         self.assertIn("Fast agents", build_prompt(card, pillar_key="repos"))
 
-    def test_expected_texts_match_what_the_prompt_allows(self):
-        texts = expected_texts(CARD, try_it="Write 20 gold questions.", tag="Agent workflow")
-        self.assertIn("Try it: Write 20 gold questions.", texts)
-        self.assertIn("pip install ragcheck", texts)
-        self.assertEqual(texts[0], "Debug RAG: retrieval vs generation")
-        self.assertNotIn("pip install ragcheck", expected_texts(CARD, wide=True))
-
 
 class FakeTg:
     def __init__(self):
@@ -70,14 +63,9 @@ class KitTests(unittest.TestCase):
         self.assertIn("Debug RAG: retrieval vs generation", tg.calls[2][1])
         self.assertLess(len(tg.calls[2][1]), 4096)
 
-    def test_no_prompt_without_a_card_and_none_for_an_ai_image(self):
+    def test_no_prompt_without_a_card(self):
         tg = FakeTg()
         instagram.send_kit(tg, "42", Draft("t", "H", [], image=b"png"), "repos")
-        self.assertEqual(len(tg.calls), 2)
-        tg = FakeTg()
-        draft = Draft("t", "H", [], image=b"png", card=CARD)
-        object.__setattr__(draft, "image_source", "ai")
-        instagram.send_kit(tg, "42", draft, "repos")
         self.assertEqual(len(tg.calls), 2)
 
 

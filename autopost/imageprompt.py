@@ -24,24 +24,6 @@ def _clean(text: str) -> str:
     return drawable_text(text)
 
 
-def expected_texts(card: CardSpec, *, try_it: str = "", tag: str = "", wide: bool = False) -> list[str]:
-    """Every piece of text the image is allowed to contain (the footer handles aside)."""
-    texts = [_clean(card.title)]
-    if tag:
-        texts.append(_clean(tag))
-    if card.subtitle:
-        texts.append(_clean(card.subtitle))
-    texts.extend(_clean(label) for label in getattr(card, "flow", ()))
-    points = card.points[:WIDE_POINTS] if wide else card.points
-    for point in points:
-        texts.extend([_clean(point.head), _clean(point.body)])
-    if try_it and not wide:
-        texts.append(f"Try it: {_clean(try_it)}")
-    if card.code and not wide:
-        texts.extend(card.code)
-    return [t for t in texts if t]
-
-
 def build_prompt(
     card: CardSpec,
     *,

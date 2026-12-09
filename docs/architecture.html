@@ -26,12 +26,10 @@
     subgraph EX["Extras"]
         N["Telegraph notes page<br/>(research posts)"]
         A["Affiliate link<br/>(affiliates.json)"]
-        AI["Gemini AI image + Claude check<br/>(optional, off)"]
         CARD["Code-drawn card<br/>(Pillow, icons, flow)"]
     end
     EXTRAS --- N
     EXTRAS --- A
-    EXTRAS --- AI
     EXTRAS --- CARD
 
     EXTRAS --> APPROVE
@@ -47,7 +45,7 @@
     PUB --> IG["Instagram kit to admin chat<br/>card file + caption"]
     PUB -->|"Sunday am"| SHARE["Sharing kit to admin chat<br/>LinkedIn / X / Reddit + wide card"]
 
-    HIST --> COMMIT["Commit history.json, subscribers.csv,<br/>image_spend.csv (rebase + retry push)"]
+    HIST --> COMMIT["Commit history.json, subscribers.csv<br/>(rebase + retry push)"]
     GROW --> COMMIT
 </pre>
 <h2>External services</h2><pre class="mermaid">flowchart LR
@@ -55,7 +53,6 @@
     BOT <-->|"drafting, vision check"| ANTH["Anthropic API<br/>claude-sonnet-5-5"]
     BOT -->|"search"| TAV["Tavily"]
     BOT -->|"notes pages"| TPH["Telegraph API"]
-    BOT -.->|"optional images"| GEM["Google Gemini API"]
     BOT <-->|"send, buttons, poll, pin"| TG["Telegram Bot API"]
     TG --> CH["Channel subscribers"]
     TG --> ADM["Admin chat<br/>previews, kits, alerts"]

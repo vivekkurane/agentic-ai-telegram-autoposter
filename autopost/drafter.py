@@ -52,8 +52,6 @@ class Draft:
     notes_page: NotesPage | None = None  # research posts: the long-form notes, published as a Telegraph page
     notes_url: str = ""  # where that page ended up
     affiliate: str = ""  # name of the affiliate link added to the caption, if any
-    image_source: str = "card"  # "ai" when the image was drawn by an AI service, else the code-drawn card
-    image_note: str = ""  # why a code card was used instead of an AI image (shown to the admin in the preview)
 
     def send(self, tg, chat_id: str, reply_markup: dict | None = None) -> int:
         """Send this draft to a chat (the admin for a preview, or the channel). Returns the message id."""
@@ -64,7 +62,7 @@ class Draft:
 
 def with_image(draft: Draft, pillar: Pillar, handle: str) -> Draft:
     """Attach the rendered info card. If it cannot be drawn the post goes out as text, never lost."""
-    if draft.card is None or draft.image:  # nothing to draw, or an AI image is already attached
+    if draft.card is None:
         return draft
     try:
         image = render_card(

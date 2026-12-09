@@ -80,7 +80,7 @@ def send_kit(tg, admin_chat_id: str, draft, pillar_key: str, handle: str = DEFAU
         caption = build_caption(draft.text, pillar_key, handle)
         tg.send_message(admin_chat_id, f"<pre>{html.escape(caption, quote=False)}</pre>")
         card = getattr(draft, "card", None)
-        if card is not None and getattr(draft, "image_source", "card") != "ai":  # an AI image is already the rich version
+        if card is not None:
             prompt = build_prompt(card, pillar_key=pillar_key, try_it=getattr(draft, "try_it", ""), instagram=f"@{handle}")
             tg.send_message(
                 admin_chat_id,

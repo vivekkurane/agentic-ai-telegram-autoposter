@@ -66,13 +66,6 @@ jobs:
           ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
           REQUIRE_APPROVAL: ${{ vars.REQUIRE_APPROVAL || 'true' }}
           APPROVAL_TIMEOUT_MIN: ${{ vars.APPROVAL_TIMEOUT_MIN || '60' }}
-          # AI images (optional): set the secret GEMINI_API_KEY and the variable AI_IMAGES=true to switch on.
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          AI_IMAGES: ${{ vars.AI_IMAGES }}
-          GEMINI_IMAGE_MODEL: ${{ vars.GEMINI_IMAGE_MODEL }}
-          GEMINI_IMAGE_ASPECT: ${{ vars.GEMINI_IMAGE_ASPECT }}
-          GEMINI_IMAGE_COST_USD: ${{ vars.GEMINI_IMAGE_COST_USD }}
-          IMAGE_MONTHLY_CAP_USD: ${{ vars.IMAGE_MONTHLY_CAP_USD }}
           DRY_RUN: ${{ inputs.dry_run }}
           FORCE_SLOT: ${{ inputs.slot }}
           FORCE_PILLAR: ${{ inputs.pillar }}
@@ -82,13 +75,13 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for file in history.json subscribers.csv image_spend.csv; do
+          for file in history.json subscribers.csv; do
             if [ -f "$file" ]; then git add "$file"; fi
           done
           if git diff --cached --quiet; then
             echo "No history changes to commit."
           else
-            git commit -m "chore: update history and logs [skip ci]"
+            git commit -m "chore: update history and subscriber log [skip ci]"
             # Other commits may have landed on main while this run waited for approval: rebase and retry.
             pushed=false
             for attempt in 1 2 3 4 5; do

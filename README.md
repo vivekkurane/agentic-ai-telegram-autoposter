@@ -135,30 +135,6 @@ python main.py --growth-report
 prints the last 7 days and the average change after each content type, so you can see what to post more of.
 It needs a few weeks of data. `SUBSCRIBERS_PATH` overrides the file location. Logging never blocks a post.
 
-## AI images (optional, Google Gemini)
-
-Off by default. When on, every post's image is drawn by Gemini as a full infographic (icons, flow diagram,
-coloured steps) instead of the code-drawn card. Because AI images can garble words, each one is **read back
-by Claude** against the exact text it should contain; up to 3 tries, and if none passes, or the service
-fails, or the monthly cap is reached, the post uses the code-drawn card. A post is never lost, and the
-approval preview says when the code card was used and why.
-
-Setup (keys never go in chat or in the repo):
-
-1. In [Google AI Studio](https://aistudio.google.com) create an API key and link a billing account (a small
-   prepaid balance, about $5, is needed even with Google AI Pro). Claim the monthly Gemini API credit that
-   comes with Google AI Pro (about $10) from the AI Studio plan-credits page.
-2. Add the key as the GitHub **secret** `GEMINI_API_KEY`. For local tests put it in `.env`.
-3. Check it works: `python main.py --test-ai-image` makes one image, reads it back and sends it to the admin chat.
-4. Set the repository **variable** `AI_IMAGES` to `true`. Remove it (or set `false`) to go back to code cards.
-
-Settings (repository variables or `.env`): `GEMINI_IMAGE_MODEL` (model names change; default
-`gemini-3.1-flash-image`), `GEMINI_IMAGE_ASPECT` (default `3:4`, cropped to the 4:5 card),
-`IMAGE_MONTHLY_CAP_USD` (default 10) and `GEMINI_IMAGE_COST_USD` (your estimate per image, default 0.07).
-Every image the service returns is logged in `image_spend.csv` (committed with `history.json`), failed text
-checks included, and the cap is checked against that log before each image. The cost is an estimate, so check
-real usage in AI Studio. A dry run never makes AI images unless you add `--ai-image`.
-
 ## Setup
 
 1. Create a bot with `@BotFather`, add it to your channel as an **admin with permission to post**.
