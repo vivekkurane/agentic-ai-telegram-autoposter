@@ -31,6 +31,8 @@ class Pillar:
     label: str = ""
     # The weekly cheat sheet: a swipeable album of cards built from the week's own posts, no research.
     is_album: bool = False
+    # Posts of this pillar also get a long-form notes page (a Telegraph article) linked from the caption.
+    has_notes: bool = False
 
 
 PILLARS: dict[str, Pillar] = {
@@ -72,6 +74,7 @@ PILLARS: dict[str, Pillar] = {
         key="research",
         name="Deep-Dive Research & Model Breakdown",
         label="🔬 Research & models",
+        has_notes=True,
         angle=(
             "Break down ONE new generative-AI model release, benchmark result, or notable ArXiv paper. "
             "The three bullets must be three practical takeaways for builders (what changed, how it "

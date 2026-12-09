@@ -8,12 +8,13 @@ from datetime import datetime
 import anthropic
 
 from . import history as history_mod
-from .caption import build_caption, parse_post, spec_issues
+from .caption import add_notes_link, build_caption, parse_post, spec_issues
 from .card import CardSpec, label_text, render_card
+from .notes_page import NotesError, NotesPage, create_page
 from .pillars import Pillar, to_ist
 from .research import Source
 from .urls import normalize_url
-from .validate import Validation, validate_post
+from .validate import CAPTION_MAX_CHARS, Validation, validate_post, visible_length
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +48,8 @@ class Draft:
     try_it: str = ""
     card: CardSpec | None = None  # content of the info card
     image: bytes | None = None  # the rendered card (PNG), when there is one
+    notes_page: NotesPage | None = None  # research posts: the long-form notes, published as a Telegraph page
+    notes_url: str = ""  # where that page ended up
 
     def send(self, tg, chat_id: str, reply_markup: dict | None = None) -> int:
         """Send this draft to a chat (the admin for a preview, or the channel). Returns the message id."""
@@ -65,6 +68,22 @@ def with_image(draft: Draft, pillar: Pillar, handle: str) -> Draft:
         log.warning("Info card could not be drawn (%s); the post will be text only.", exc)
         return draft
     return replace(draft, image=image)
+
+
+def with_notes_page(draft: Draft, handle: str) -> Draft:
+    """Publish the long-form notes (research posts) and link them from the caption. Failing only drops the link."""
+    if draft.notes_page is None:
+        return draft
+    try:
+        url = create_page(draft.notes_page, source_url=draft.urls[0] if draft.urls else "", handle=handle)
+    except NotesError as exc:
+        log.warning("Notes page could not be created (%s); posting without the link.", exc)
+        return draft
+    text = add_notes_link(draft.text, url)
+    if visible_length(text) > CAPTION_MAX_CHARS:
+        log.warning("The notes link would push the caption over %d characters; posting without it.", CAPTION_MAX_CHARS)
+        return draft
+    return replace(draft, text=text, notes_url=url)
 
 
 def build_system_prompt(handle: str) -> str:
@@ -114,6 +133,15 @@ Field rules:
   use it, in order. Do not repeat the bullets word for word. "code" holds at most 3 lines of at most 56 characters,
   copied from the material, or an empty list."""
 
+NOTES_SPEC = """
+Also add this field for readers who want more depth. It becomes a full-length notes page linked from the post:
+  "notes_page": {
+    "title": "at most 80 characters",
+    "sections": [{"heading": "at most 50 characters", "paragraphs": ["2 or 3 short paragraphs"], "bullets": ["optional list"]}]
+  }
+3 to 6 sections, 250 to 450 words in total: what it is, how it works, the evidence or results, what builders should
+do with it, and its limits. Use ONLY facts from the research material."""
+
 ROUNDUP_SPEC = """REPLY FORMAT: one JSON object with exactly these fields.
 {
   "emoji": "one hook emoji",
@@ -157,6 +185,8 @@ def build_user_prompt(pillar: Pillar, sources: list[Source], history: list[dict]
         previous.append(f"- {entry.get('headline', '')} ({urls})")
     already = "\n".join(previous) if previous else "(none yet)"
     spec = ROUNDUP_SPEC if pillar.is_roundup else STANDARD_SPEC
+    if pillar.has_notes:
+        spec += NOTES_SPEC
     return f"""Today is {today}. Content pillar: {pillar.name}.
 
 TASK: {pillar.angle}
@@ -262,4 +292,5 @@ def _finish(caption: str, result: Validation, spec) -> Draft:
         notes=spec.notes,
         try_it=spec.try_it.text if spec.try_it else "",
         card=spec.card,  # None when its content was unusable: the post then goes out as text only
+        notes_page=spec.notes_page,
     )

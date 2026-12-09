@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from autopost.caption import build_caption, normalize_hashtags, parse_post, spec_issues
+from autopost.caption import add_notes_link, build_caption, normalize_hashtags, parse_post, spec_issues
 from autopost.card import POINTS_MAX, card_from_items, parse_card, truncate
 from autopost.jsonutil import extract_json
 from autopost.pillars import PILLARS
@@ -89,10 +89,15 @@ class ParseAndBuildTests(unittest.TestCase):
         )
         self.assertEqual(caption, expected)
 
-    def test_notes_page_link_is_added_when_given(self):
-        spec = parse_post(reply(), REPOS)
-        caption = build_caption(spec, REPOS, HANDLE, notes_url="https://telegra.ph/Notes-12-09")
-        self.assertIn('📖 <a href="https://telegra.ph/Notes-12-09">Read the full notes</a>', caption)
+    def test_notes_link_goes_right_under_the_source_link(self):
+        caption = build_caption(parse_post(reply(), REPOS), REPOS, HANDLE)
+        with_link = add_notes_link(caption, "https://telegra.ph/Notes-12-09?a=1&b=2")
+        self.assertIn(
+            '🔗 <a href="https://github.com/acme/agents?a=1&amp;b=2">Check it out here</a>\n'
+            '📖 <a href="https://telegra.ph/Notes-12-09?a=1&amp;b=2">Read the full notes</a>\n\n#AIAgents',
+            with_link,
+        )
+        self.assertEqual(add_notes_link("no source line", "https://telegra.ph/x"), "no source line")
 
     def test_hashtags_are_cleaned_deduplicated_and_capped(self):
         self.assertEqual(normalize_hashtags(["AI Agents", "#MCP", "#mcp", "##", 5, "#Three", "#Four"]),

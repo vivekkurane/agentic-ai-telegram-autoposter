@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from .card import CardSpec, card_from_items, parse_card, squash
 from .jsonutil import extract_json
+from .notes_page import NotesPage, parse_notes_page
 from .pillars import Pillar
 from .validate import footer_for
 
@@ -49,6 +50,8 @@ class PostSpec:
     items: tuple[Item, ...] = ()  # roundup only
     card: CardSpec | None = None
     card_issues: tuple[str, ...] = ()
+    notes_page: NotesPage | None = None  # research posts: the long-form notes behind the post
+    notes_issues: tuple[str, ...] = ()
     raw_hashtag_count: int = 0
 
     @property
@@ -130,7 +133,10 @@ def parse_post(raw: str, pillar: Pillar) -> PostSpec:
         kind = squash(raw_try.get("kind")).lower()
         try_it = TryIt(kind if kind in TRY_IT_KINDS else "action", squash(raw_try["text"]))
     card, card_issues = parse_card(data.get("card"))
+    notes_page, notes_issues = parse_notes_page(data.get("notes_page")) if pillar.has_notes else (None, [])
     return PostSpec(
+        notes_page=notes_page,
+        notes_issues=tuple(notes_issues),
         emoji=emoji,
         headline=headline,
         summary=_lines(data, "summary"),
@@ -152,7 +158,7 @@ def _href(url: str) -> str:
     return html.escape(url, quote=True)
 
 
-def build_caption(spec: PostSpec, pillar: Pillar, handle: str, notes_url: str | None = None) -> str:
+def build_caption(spec: PostSpec, pillar: Pillar, handle: str) -> str:
     """The Telegram-HTML text of the post, footer included."""
     parts = [f"{spec.emoji} <b>{_e(spec.headline)}</b>"]
     if pillar.label:
@@ -170,8 +176,6 @@ def build_caption(spec: PostSpec, pillar: Pillar, handle: str, notes_url: str | 
             body = f"<code>{_e(spec.try_it.text)}</code>" if spec.try_it.kind == "command" else _e(spec.try_it.text)
             parts.append(f"💡 <b>Try it:</b> {body}")
         parts.append(f'🔗 <a href="{_href(spec.link)}">Check it out here</a>')
-        if notes_url:
-            parts.append(f'📖 <a href="{_href(notes_url)}">Read the full notes</a>')
 
     if spec.hashtags:
         parts.append("\n" + " ".join(spec.hashtags))
@@ -209,4 +213,16 @@ def spec_issues(spec: PostSpec, pillar: Pillar, source_text: str) -> list[str]:
             "with a plain-language step, or set try_it to null."
         )
     issues.extend(spec.card_issues)
+    issues.extend(spec.notes_issues)
     return issues
+
+
+def add_notes_link(caption: str, url: str) -> str:
+    """Put the "Read the full notes" line right under the source link."""
+    line = f'📖 <a href="{_href(url)}">Read the full notes</a>'
+    lines = caption.split("\n")
+    for i, existing in enumerate(lines):
+        if existing.startswith("🔗"):
+            lines.insert(i + 1, line)
+            return "\n".join(lines)
+    return caption

@@ -15,7 +15,7 @@ from autopost.alerts import notify_failure
 from autopost.approval import Decision, review
 from autopost.cheatsheet import MIN_LESSONS, CheatSheetDraft, draft_cheatsheet, week_lessons
 from autopost.config import Config, ConfigError, load_config
-from autopost.drafter import Draft, DraftError, draft_post, with_image
+from autopost.drafter import Draft, DraftError, draft_post, with_image, with_notes_page
 from autopost.pillars import PILLARS, SLOT_LABEL, SLOTS, Pillar, pillar_for, slot_for, to_ist
 from autopost.poll import PollDraft, draft_poll
 from autopost.publisher import PublishError, Telegram
@@ -117,6 +117,8 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
                 history=history + extra_history,
                 now=now,
             )
+            if not dry_run:  # a dry run publishes nothing, and a Telegraph page is public
+                draft = with_notes_page(draft, config.channel_handle)
             return with_image(draft, pillar, config.channel_handle)
 
     try:
@@ -138,6 +140,10 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
             print(f"Info card saved to {path}")
         if not images and not isinstance(draft, PollDraft):
             print("No info card (this would go out as text only).")
+        notes_page = getattr(draft, "notes_page", None)
+        if notes_page:
+            print(f"Notes page ready ({notes_page.words} words, {len(notes_page.sections)} sections): {notes_page.title}")
+            print("(Not published in a dry run; a real run adds the 'Read the full notes' link.)")
         return 0
 
     tg = Telegram(config.telegram_bot_token)
