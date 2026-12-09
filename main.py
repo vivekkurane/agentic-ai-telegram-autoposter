@@ -20,6 +20,7 @@ from autopost.approval import Decision, review
 from autopost.cheatsheet import KINDS, CheatSheetDraft, draft_cheatsheet, week_lessons
 from autopost.card import card_to_dict
 from autopost.config import Config, ConfigError, load_config
+from autopost.svgcard import with_svg_image
 from autopost.drafter import Draft, DraftError, draft_post, with_image, with_notes_page
 from autopost.pillars import PILLARS, SLOT_LABEL, SLOTS, Pillar, pillar_for, slot_for, to_ist
 from autopost.poll import PollDraft, draft_poll
@@ -148,6 +149,8 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
             if not dry_run:  # a dry run publishes nothing, and a Telegraph page is public
                 draft = with_notes_page(draft, config.channel_handle)
             draft = with_affiliate(draft, affiliates, pillar, history + extra_history, now)
+            if not _is_off(os.getenv("SVG_CARDS")):  # Claude designs the card; any failure falls back to the standard one
+                draft = with_svg_image(draft, pillar, config.channel_handle, client, config.model)
             return with_image(draft, pillar, config.channel_handle)
 
     try:

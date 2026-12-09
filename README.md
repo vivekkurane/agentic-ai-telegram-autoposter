@@ -28,9 +28,10 @@ Every regular post is a photo: a branded **info card** (1080×1350) plus a short
   headline, a category label (🧰 Open-source tool, ⚙️ Agent workflow, 🔬 Research & models), a two-line
   summary, three one-line takeaways, a **💡 Try it** line (a command that appears in the source, a prompt,
   or one concrete step), the source link, 2–3 hashtags and the footer.
-- **Info card**: category tag, title, 3–4 numbered points that explain how it works or the steps to use
-  it, and an optional command block. People can save or forward it on its own. Code draws it with Pillow
-  (fonts in `assets/fonts/`, both OFL), so the text is always exactly what Claude wrote.
+- **Info card**: category tag, title, 3–4 points that explain how it works or the steps to use it, an optional
+  command block and a "Try it" bar. People can save or forward it on its own. Claude designs the card as an SVG
+  (see "SVG cards" below); if that fails any check, code draws the standard card with Pillow (fonts in
+  `assets/fonts/`, both OFL). Either way the words are exactly what Claude wrote for the post.
 - **Research posts** also get a long-form **notes page** (a free Telegraph article, about 300 words)
   linked as "📖 Read the full notes".
 - If the card cannot be drawn, the post goes out as text only; a slot is never lost.
@@ -89,6 +90,23 @@ you have been accepted into:
 - At most one affiliate line a day, the same one not again within 3 days; never on the weekly roundup.
 - It is always labelled `(affiliate link)` and appears in the approval preview, so you can drop it.
 - Only `https://` links are accepted; a bad entry is skipped, never fatal. Point `AFFILIATES_PATH` at another file if needed.
+
+## SVG cards
+
+For regular posts (repos, workflows, research, roundup) Claude designs the info card as an SVG: glow background,
+highlighted title words, icon circles, coloured step panels, a flow strip, a code panel and a "Try it" bar. The
+`resvg-py` package turns it into the 1080×1350 PNG (it needs no system libraries). It is one extra Claude call
+per post, a few cents.
+
+Claude writes the layout, but code checks every SVG before it is used, with one retry that lists the problems:
+
+- it is plain SVG at 1080×1350 (no scripts, images, links or transforms);
+- every piece of card text is in it and no other words are, so nothing is invented;
+- every line of text fits inside the card and inside its panel, measured with the real fonts.
+
+If it still fails, or anything goes wrong (including the renderer), the standard Pillow card is used and the
+approval preview says why. The cheat sheet, interview prep and study-notes albums, and the wide LinkedIn/X card,
+keep the standard cards. Set `SVG_CARDS=false` to turn SVG cards off.
 
 ## Sharing kit (LinkedIn, X, Reddit)
 
@@ -209,7 +227,7 @@ and set `TELEGRAM_CHANNEL_ID` to your own numeric user id: "publish" then lands 
 - Social-feed sites (Instagram, Facebook, TikTok, Pinterest) are excluded from general searches.
 - The caption is short on purpose (the card carries the detail), so the 180–240 word target in
   `REQUIREMENTS.md` no longer applies: captions are checked for 60–170 words and 1024 characters.
-- The cards are drawn by code, so the text is never garbled. Each has a highlighted title, coloured step
+- The cards never garble text: the standard card is drawn by code and the SVG card is checked against the post's text. Each has a highlighted title, coloured step
   panels with icons, an optional flow diagram for pipelines, a code panel and a yellow "Try it" bar. Icons come
   from the bundled Material Icons font (Apache 2.0, licence in `assets/fonts/`). The model picks icon names from
   a fixed list in `autopost/icons.py`; an unknown icon, flow or highlight is dropped and the card still draws.

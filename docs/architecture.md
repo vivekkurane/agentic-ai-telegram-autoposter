@@ -30,7 +30,7 @@ flowchart TD
     subgraph EX["Extras"]
         N["Telegraph notes page<br/>(research posts)"]
         A["Affiliate link<br/>(affiliates.json)"]
-        CARD["Code-drawn card<br/>(Pillow, icons, flow)"]
+        CARD["Info card: Claude-designed SVG,<br/>checked, else Pillow card"]
     end
     EXTRAS --- N
     EXTRAS --- A
@@ -75,7 +75,7 @@ flowchart LR
 | Entry and config | `main.py`, `autopost/config.py`, `autopost/pillars.py` |
 | Research | `autopost/research.py` |
 | Drafting | `autopost/drafter.py`, `caption.py`, `cheatsheet.py`, `poll.py`, `validate.py` |
-| Images | `card.py`, `icons.py`, `imageprompt.py` |
+| Images | `svgcard.py`, `card.py`, `icons.py`, `imageprompt.py` |
 | Delivery | `publisher.py`, `approval.py`, `notes_page.py` |
 | Growth and earning | `growth.py`, `affiliates.py`, `instagram.py`, `sharing.py`, `starthere.py` |
 | State | `history.json`, `subscribers.csv`, `affiliates.json` |

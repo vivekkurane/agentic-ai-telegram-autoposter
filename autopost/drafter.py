@@ -52,6 +52,8 @@ class Draft:
     notes_page: NotesPage | None = None  # research posts: the long-form notes, published as a Telegraph page
     notes_url: str = ""  # where that page ended up
     affiliate: str = ""  # name of the affiliate link added to the caption, if any
+    image_source: str = "card"  # "svg" when Claude designed the card, else the standard code-drawn card
+    image_note: str = ""  # why the standard card was used instead of the SVG one (shown in the approval preview)
 
     def send(self, tg, chat_id: str, reply_markup: dict | None = None) -> int:
         """Send this draft to a chat (the admin for a preview, or the channel). Returns the message id."""
@@ -62,7 +64,7 @@ class Draft:
 
 def with_image(draft: Draft, pillar: Pillar, handle: str) -> Draft:
     """Attach the rendered info card. If it cannot be drawn the post goes out as text, never lost."""
-    if draft.card is None:
+    if draft.card is None or draft.image:  # nothing to draw, or the SVG card is already attached
         return draft
     try:
         image = render_card(
