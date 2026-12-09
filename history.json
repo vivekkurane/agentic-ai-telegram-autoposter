@@ -180,5 +180,13 @@
     "headline": "Study notes: evaluating agentic RAG in layers",
     "urls": [],
     "status": "published"
+  },
+  {
+    "date": "2026-12-09",
+    "slot": "pm",
+    "pillar": "studynotes",
+    "headline": "Study notes: guardrails for agent runs",
+    "urls": [],
+    "status": "published"
   }
 ]
