@@ -54,6 +54,19 @@ class Telegram:
         result = self._call("sendMessage", payload)
         return int(result["message_id"])  # type: ignore[index]
 
+    def send_poll(self, chat_id: str, question: str, options: list[str], reply_markup: dict | None = None) -> int:
+        """Send a regular single-answer poll (anonymous, as channels require). Returns the message id."""
+        payload: dict = {
+            "chat_id": chat_id,
+            "question": question,
+            "options": [{"text": option} for option in options],
+            "is_anonymous": True,
+        }
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
+        result = self._call("sendPoll", payload)
+        return int(result["message_id"])  # type: ignore[index]
+
     def get_updates(self, offset: int | None, timeout: int = 25) -> list[dict]:
         """Long-poll for button taps."""
         payload: dict = {"timeout": timeout, "allowed_updates": ["callback_query"]}

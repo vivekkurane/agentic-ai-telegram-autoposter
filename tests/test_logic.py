@@ -44,7 +44,7 @@ class PillarTests(unittest.TestCase):
         self.assertEqual(pillar_for(dt).key, "repos")
 
     def test_evening_slot_schedule(self):
-        expected = ["workflows", "repos", "workflows", "research", "repos", "workflows", "repos"]
+        expected = ["workflows", "repos", "workflows", "research", "repos", "workflows", "poll"]
         for offset, key in enumerate(expected):
             dt = datetime(2026, 12, 7 + offset, 19, 0, tzinfo=IST)
             self.assertEqual(pillar_for(dt, "pm").key, key, f"offset {offset}")

@@ -110,7 +110,7 @@ def review(
     while True:
         nonce = secrets.token_hex(4)
         can_regenerate = regens < max_regens
-        message_id = tg.send_message(admin_chat_id, draft.text, _keyboard(nonce, can_regenerate))
+        message_id = draft.send(tg, admin_chat_id, _keyboard(nonce, can_regenerate))
         action, callback_id, offset = _wait_for_tap(
             tg, admin_chat_id, nonce, can_regenerate, offset, deadline, clock, sleep
         )

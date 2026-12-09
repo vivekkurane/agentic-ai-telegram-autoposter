@@ -25,6 +25,8 @@ class Pillar:
     # Recency windows (days) tried in order until enough fresh results are found.
     windows_days: tuple[int, ...]
     is_roundup: bool = False
+    # A poll needs no web research: it is written from the week's published posts.
+    is_poll: bool = False
 
 
 PILLARS: dict[str, Pillar] = {
@@ -90,6 +92,15 @@ PILLARS: dict[str, Pillar] = {
         windows_days=(7, 14),
         is_roundup=True,
     ),
+    "poll": Pillar(
+        key="poll",
+        name="Weekly Builder Poll",
+        angle="A one-tap builder survey tied to the week's topics.",
+        searches=(),
+        topic="general",
+        windows_days=(),
+        is_poll=True,
+    ),
 }
 
 SLOTS = ("am", "pm")
@@ -104,7 +115,7 @@ SLOT_SCHEDULE = {
     3: ("repos", "research"),
     4: ("workflows", "repos"),
     5: ("roundup", "workflows"),
-    6: ("roundup", "repos"),
+    6: ("roundup", "poll"),
 }
 
 

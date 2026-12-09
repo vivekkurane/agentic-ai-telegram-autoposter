@@ -21,7 +21,7 @@ on:
         description: "Override the slot's content pillar"
         type: choice
         default: auto
-        options: [auto, repos, workflows, research, roundup]
+        options: [auto, repos, workflows, research, roundup, poll]
 
 permissions:
   contents: write

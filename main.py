@@ -16,6 +16,7 @@ from autopost.approval import Decision, review
 from autopost.config import Config, ConfigError, load_config
 from autopost.drafter import Draft, DraftError, draft_post
 from autopost.pillars import PILLARS, SLOT_LABEL, SLOTS, Pillar, pillar_for, slot_for, to_ist
+from autopost.poll import PollDraft, draft_poll
 from autopost.publisher import PublishError, Telegram
 from autopost.research import gather_sources
 
@@ -47,7 +48,7 @@ def _optional_choice(cli_value: str | None, env_name: str, valid: set[str]) -> s
     return value
 
 
-def _record(history: list[dict], now: datetime, pillar: Pillar, slot: str, draft: Draft, status: str) -> None:
+def _record(history: list[dict], now: datetime, pillar: Pillar, slot: str, draft: Draft | PollDraft, status: str) -> None:
     history.append({
         "date": to_ist(now).date().isoformat(),
         "slot": slot,
@@ -62,23 +63,29 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
     history = history_mod.load_history(config.history_path)
     seen = history_mod.seen_urls(history)
 
-    sources = gather_sources(config.tavily_api_keys, pillar, seen)
-    if not sources:
-        raise RunFailed("No unseen research results found.")
-    log.info("Collected %d sources", len(sources))
-
     client = anthropic.Anthropic(api_key=config.anthropic_api_key)
 
-    def make_draft(extra_history: list[dict]) -> Draft:
-        return draft_post(
-            client,
-            model=config.model,
-            handle=config.channel_handle,
-            pillar=pillar,
-            sources=sources,
-            history=history + extra_history,
-            now=now,
-        )
+    if pillar.is_poll:
+        # Polls need no web research: Claude writes one from the week's published posts.
+        def make_draft(extra_history: list[dict]) -> Draft | PollDraft:
+            return draft_poll(client, model=config.model, history=history + extra_history, now=now)
+
+    else:
+        sources = gather_sources(config.tavily_api_keys, pillar, seen)
+        if not sources:
+            raise RunFailed("No unseen research results found.")
+        log.info("Collected %d sources", len(sources))
+
+        def make_draft(extra_history: list[dict]) -> Draft | PollDraft:
+            return draft_post(
+                client,
+                model=config.model,
+                handle=config.channel_handle,
+                pillar=pillar,
+                sources=sources,
+                history=history + extra_history,
+                now=now,
+            )
 
     try:
         draft = make_draft([])
@@ -95,8 +102,8 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
     try:
         if config.require_approval:
 
-            def regenerate(rejected: list[Draft]) -> Draft:
-                return make_draft([{"headline": d.headline, "urls": d.urls} for d in rejected])
+            def regenerate(rejected: list) -> Draft | PollDraft:
+                return make_draft([{"headline": d.headline, "urls": d.urls, "pillar": pillar.key} for d in rejected])
 
             decision, draft = review(
                 tg,
@@ -116,7 +123,7 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
                 history_mod.save_history(config.history_path, history)
                 return 0
 
-        message_id = tg.send_message(config.telegram_channel_id, draft.text)
+        message_id = draft.send(tg, config.telegram_channel_id)
     except PublishError as exc:
         raise RunFailed(str(exc)) from exc
     log.info("Published message %s: %s", message_id, draft.headline)

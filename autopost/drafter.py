@@ -43,6 +43,10 @@ class Draft:
     headline: str
     urls: list[str]
 
+    def send(self, tg, chat_id: str, reply_markup: dict | None = None) -> int:
+        """Send this draft to a chat (the admin for a preview, or the channel). Returns the message id."""
+        return tg.send_message(chat_id, self.text, reply_markup)
+
 
 def build_system_prompt(handle: str) -> str:
     return f"""You write posts for the Telegram channel "Agentic AI & Gen AI | Tools & Workflows" ({handle}).
@@ -141,7 +145,7 @@ def allowed_urls(sources: list[Source]) -> set[str]:
     return allowed
 
 
-def _request_options(model: str) -> dict:
+def request_options(model: str) -> dict:
     if model.startswith(EFFORT_MODEL_PREFIXES):
         return {"output_config": {"effort": EFFORT}}
     return {}
@@ -165,7 +169,7 @@ def draft_post(
     post, result = "", None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         response = client.messages.create(
-            model=model, max_tokens=MAX_TOKENS, system=system, messages=messages, **_request_options(model)
+            model=model, max_tokens=MAX_TOKENS, system=system, messages=messages, **request_options(model)
         )
         raw = "".join(b.text for b in response.content if getattr(b, "type", "") == "text")
         post = clean_post(raw, handle)

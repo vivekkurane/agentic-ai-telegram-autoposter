@@ -16,7 +16,12 @@ to the channel → `history.json` updated.
 | Thu | Trending open-source repos | Deep-dive research / model breakdown |
 | Fri | Agentic workflows & prompts | Trending open-source repos |
 | Sat | Weekly Top 5 roundup | Agentic workflows & prompts |
-| Sun | Weekly Top 5 roundup | Trending open-source repos |
+| Sun | Weekly Top 5 roundup | Weekly builder poll |
+
+The Sunday 7:00 PM slot is a poll, not a post. Claude reads the week's published headlines and writes a
+one-tap builder survey (4–5 options, plain text, never a repeat of an earlier question). It needs no web
+research, goes through the same Approve / Regenerate / Skip preview as a post, and is sent as an
+anonymous Telegram poll (channels require that). Run one any time with `--pillar poll`.
 
 ## Approval flow (default: on)
 
