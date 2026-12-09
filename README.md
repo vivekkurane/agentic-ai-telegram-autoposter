@@ -77,6 +77,19 @@ you have been accepted into:
 - It is always labelled `(affiliate link)` and appears in the approval preview, so you can drop it.
 - Only `https://` links are accepted; a bad entry is skipped, never fatal. Point `AFFILIATES_PATH` at another file if needed.
 
+## Instagram kit
+
+After each post is published, the bot sends the admin chat (never the channel) the info card(s) as
+full-quality files plus a ready-to-paste Instagram caption in a tap-to-copy block. You save the card and
+post it on Instagram yourself (`@agenticai.genai`). The cheat sheet arrives as several cards: post them as
+one carousel. Polls and text-only posts send nothing.
+
+- The caption is built from the post that went out, so it adds no new claims. It has no links (Instagram
+  does not make them clickable) and ends with "link in bio", so keep the Telegram link in the bio.
+- It holds the post's hashtags plus a focused set (up to 15).
+- `python main.py --dry-run` also prints the Instagram caption.
+- `INSTAGRAM_HANDLE` changes the account name in the caption; `INSTAGRAM_KIT=false` turns the kit off.
+
 ## Growth log
 
 At the start of every real run the channel's subscriber count is saved to `subscribers.csv` (committed with

@@ -72,6 +72,14 @@ class Telegram:
         result = self._call("sendPhoto", payload, files={"photo": ("card.png", image, "image/png")})
         return int(result["message_id"])  # type: ignore[index]
 
+    def send_document(self, chat_id: str, data: bytes, filename: str, caption: str = "") -> int:
+        """Send a file as-is (an image sent this way is not recompressed). Returns the message id."""
+        payload: dict = {"chat_id": chat_id}
+        if caption:
+            payload["caption"] = caption
+        result = self._call("sendDocument", payload, files={"document": (filename, data, "image/png")})
+        return int(result["message_id"])  # type: ignore[index]
+
     def send_media_group(self, chat_id: str, images: list[bytes], caption: str) -> int:
         """Send 2-10 PNGs as one swipeable album; the caption goes on the first. Returns the first message id."""
         media = [{"type": "photo", "media": f"attach://card{i}"} for i in range(len(images))]

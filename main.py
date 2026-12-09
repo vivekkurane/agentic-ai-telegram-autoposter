@@ -12,6 +12,7 @@ import anthropic
 
 from autopost import growth
 from autopost import history as history_mod
+from autopost import instagram
 from autopost.affiliates import DEFAULT_PATH as DEFAULT_AFFILIATES_PATH
 from autopost.affiliates import load_affiliates, with_affiliate
 from autopost.alerts import notify_failure
@@ -35,6 +36,10 @@ class RunFailed(RuntimeError):
 
 def _truthy(value: str | None) -> bool:
     return (value or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _is_off(value: str | None) -> bool:
+    return (value or "").strip().lower() in ("0", "false", "no", "off")
 
 
 def parse_args() -> argparse.Namespace:
@@ -156,6 +161,9 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
             print(f"Info card saved to {path}")
         if not images and not isinstance(draft, PollDraft):
             print("No info card (this would go out as text only).")
+        if images:
+            print("\n----- INSTAGRAM CAPTION -----\n")
+            print(instagram.build_caption(draft.text, pillar.key))
         notes_page = getattr(draft, "notes_page", None)
         if notes_page:
             print(f"Notes page ready ({notes_page.words} words, {len(notes_page.sections)} sections): {notes_page.title}")
@@ -194,6 +202,13 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
 
     _record(history, now, pillar, slot, draft, "published")
     history_mod.save_history(config.history_path, history)
+
+    if not _is_off(os.getenv("INSTAGRAM_KIT")) and config.admin_chat_id:
+        # Best effort, after the history is saved: the card and caption to post on Instagram by hand.
+        instagram.send_kit(
+            tg, config.admin_chat_id, draft, pillar.key,
+            os.getenv("INSTAGRAM_HANDLE", "").strip().lstrip("@") or instagram.DEFAULT_HANDLE,
+        )
     return 0
 
 
