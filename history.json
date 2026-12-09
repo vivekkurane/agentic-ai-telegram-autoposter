@@ -16,5 +16,44 @@
     "headline": "MuddleBench: Testing When Agents Should Ask or Act",
     "urls": [],
     "status": "published"
+  },
+  {
+    "date": "2026-12-09",
+    "slot": "mid",
+    "pillar": "repos",
+    "headline": "AgenticOS: Self-Hosted AI Agent Platform for Teams",
+    "urls": [
+      "https://github.com/vstorm-co/agenticos"
+    ],
+    "status": "published",
+    "notes": [
+      "Shared chat, RAG, skills and a real browser for agents",
+      "Per-agent control over which MCP tools each agent may call",
+      "Budgets, approvals and an audit trail for governed agent runs"
+    ],
+    "try_it": "Open the repo README, then add AgenticOS as an MCP server to your coding assistant using its one-line command.",
+    "card": {
+      "title": "AgenticOS: self-hosted AI teammates",
+      "subtitle": "Build, run and govern agents on your own servers and models",
+      "points": [
+        {
+          "head": "Self-hosted platform",
+          "body": "Runs on your servers and models. Apache-2.0 license, built on Pydantic AI."
+        },
+        {
+          "head": "Agent capabilities",
+          "body": "Knowledge search, RAG, a real browser, subagents, a sandbox, charts and skills."
+        },
+        {
+          "head": "Connect MCP tools",
+          "body": "Link Notion, GitHub, Jira or your own server. Choose tools per agent."
+        },
+        {
+          "head": "Govern and audit",
+          "body": "Budgets, approvals and an audit trail keep agent runs controlled and visible."
+        }
+      ],
+      "code": []
+    }
   }
 ]
