@@ -110,12 +110,16 @@ def build_nodes(page: NotesPage, source_url: str, handle: str) -> list:
     return nodes
 
 
-def _call(method: str, payload: dict, post=requests.post) -> dict:
-    try:
-        response = post(API_URL.format(method=method), data=payload, timeout=HTTP_TIMEOUT)
-        data = response.json()
-    except (requests.RequestException, ValueError) as exc:
-        raise NotesError(f"Telegraph {method} failed: {type(exc).__name__}") from None
+def _call(method: str, payload: dict, post=requests.post, attempts: int = 2) -> dict:
+    for attempt in range(1, attempts + 1):
+        try:
+            response = post(API_URL.format(method=method), data=payload, timeout=HTTP_TIMEOUT)
+            data = response.json()
+            break
+        except (requests.RequestException, ValueError) as exc:  # Telegraph drops a connection now and then
+            if attempt == attempts:
+                raise NotesError(f"Telegraph {method} failed: {type(exc).__name__}") from None
+            log.warning("Telegraph %s failed (%s); retrying once", method, type(exc).__name__)
     if not data.get("ok"):
         raise NotesError(f"Telegraph {method} error: {str(data.get('error'))[:100]}")
     return data["result"]

@@ -1,27 +1,48 @@
 # Telegram Channel Autoposter
 
-Researches, drafts, validates and publishes two high-signal AI posts a day to
-**Agentic AI & Gen AI | Tools & Workflows**. See the original spec in `REQUIREMENTS.md`.
+Researches, drafts, validates and publishes three high-signal AI posts a day to
+**Agentic AI & Gen AI | Tools & Workflows**, each built to teach something. See the original spec in
+`REQUIREMENTS.md`.
 
 Pipeline: IST time of day picks the slot, and the weekday picks that slot's content pillar → Tavily
-research (URLs already posted are filtered out) → Claude drafts Telegram-HTML → validator checks
-markup, links, length and structure (retries up to 3×) → **you approve in Telegram** → `sendMessage`
-to the channel → `history.json` updated.
+research (URLs already posted are filtered out) → Claude returns the post as plain JSON fields → code
+escapes and assembles the Telegram-HTML caption and draws an **info card** → validator checks links,
+length and structure (retries up to 3×) → **you approve in Telegram** → the photo post goes to the
+channel → `history.json` updated (including what the post taught).
 
-| Day | 10:00 AM IST | 7:00 PM IST |
-|---|---|---|
-| Mon | Trending open-source repos | Agentic workflows & prompts |
-| Tue | Agentic workflows & prompts | Trending open-source repos |
-| Wed | Deep-dive research / model breakdown | Agentic workflows & prompts |
-| Thu | Trending open-source repos | Deep-dive research / model breakdown |
-| Fri | Agentic workflows & prompts | Trending open-source repos |
-| Sat | Weekly Top 5 roundup | Agentic workflows & prompts |
-| Sun | Weekly Top 5 roundup | Weekly builder poll |
+| Day | 10:00 AM IST | 2:00 PM IST | 7:00 PM IST |
+|---|---|---|---|
+| Mon | Trending open-source repos | Deep-dive research | Agentic workflows & prompts |
+| Tue | Agentic workflows & prompts | Deep-dive research | Trending open-source repos |
+| Wed | Deep-dive research | Trending open-source repos | Agentic workflows & prompts |
+| Thu | Trending open-source repos | Agentic workflows & prompts | Deep-dive research |
+| Fri | Agentic workflows & prompts | Deep-dive research | Trending open-source repos |
+| Sat | Weekly Top 5 roundup | Trending open-source repos | Agentic workflows & prompts |
+| Sun | **Weekly cheat sheet** | Deep-dive research | **Weekly poll** (survey / quiz) |
 
-The Sunday 7:00 PM slot is a poll, not a post. Claude reads the week's published headlines and writes a
-one-tap builder survey (4–5 options, plain text, never a repeat of an earlier question). It needs no web
-research, goes through the same Approve / Regenerate / Skip preview as a post, and is sent as an
-anonymous Telegram poll (channels require that). Run one any time with `--pillar poll`.
+## What a post looks like
+
+Every regular post is a photo: a branded **info card** (1080×1350) plus a short caption.
+
+- **Caption** (about 90–130 words, under Telegram's 1024-character photo limit): hook emoji and bold
+  headline, a category label (🧰 Open-source tool, ⚙️ Agent workflow, 🔬 Research & models), a two-line
+  summary, three one-line takeaways, a **💡 Try it** line (a command that appears in the source, a prompt,
+  or one concrete step), the source link, 2–3 hashtags and the footer.
+- **Info card**: category tag, title, 3–4 numbered points that explain how it works or the steps to use
+  it, and an optional command block. People can save or forward it on its own. Code draws it with Pillow
+  (fonts in `assets/fonts/`, both OFL), so the text is always exactly what Claude wrote.
+- **Research posts** also get a long-form **notes page** (a free Telegraph article, about 300 words)
+  linked as "📖 Read the full notes".
+- If the card cannot be drawn, the post goes out as text only; a slot is never lost.
+
+**Sunday 10:00 AM: weekly cheat sheet.** A swipeable album of 4–6 cards that recaps the week, written only
+from the lessons saved in `history.json` (no web research, so it cannot add facts the channel never
+published). With fewer than four lessons that week, the slot posts the roundup instead.
+
+**Sunday 7:00 PM: weekly poll.** Alternates week by week: a one-tap builder **survey**, then a **quiz** with
+one right answer (shuffled) and a short explanation shown after voting. Quizzes are built from the week's
+lessons. Both are anonymous (channels require that), need no research, and go through the same Approve /
+Regenerate / Skip preview. Run one any time with `--pillar poll`.
 
 ## Approval flow (default: on)
 
@@ -48,8 +69,8 @@ Lower `APPROVAL_TIMEOUT_MIN` if that matters.
 4. In the GitHub repo, add these **Actions secrets**: `ANTHROPIC_API_KEY`, `TAVILY_API_KEY`,
    `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` (e.g. `@AgenticAIGenAI`), `ADMIN_CHAT_ID`.
    Optional **variables**: `REQUIRE_APPROVAL`, `APPROVAL_TIMEOUT_MIN`.
-5. Push the repo. The workflow runs daily at 10:00 AM and 7:00 PM IST (04:30 and 13:30 UTC) and
-   commits `history.json`.
+5. Push the repo. The workflow runs daily at 10:00 AM, 2:00 PM and 7:00 PM IST (04:30, 08:30 and
+   13:30 UTC) and commits `history.json`.
 6. Trigger it manually first: **Actions → Autopost → Run workflow** (defaults to a dry run).
 
 ## Run locally
@@ -60,12 +81,14 @@ python -m venv .venv
 pip install -r requirements.txt
 copy .env.example .env   # then fill in keys
 python main.py --dry-run
-python main.py --dry-run --slot pm
+python main.py --dry-run --slot mid
 python main.py --dry-run --pillar roundup
+python main.py --dry-run --pillar cheatsheet
 python -m unittest discover -v
 ```
 
-`--dry-run` needs only the Anthropic and Tavily keys; it prints the post and changes nothing.
+`--dry-run` needs only the Anthropic and Tavily keys; it prints the post, saves the info card(s) to
+`preview/` (git-ignored) and changes nothing. It does not create the Telegraph notes page.
 
 To test the approval flow end to end without touching the public channel, run without `--dry-run`
 and set `TELEGRAM_CHANNEL_ID` to your own numeric user id: "publish" then lands in your own chat.
@@ -76,9 +99,10 @@ and set `TELEGRAM_CHANNEL_ID` to your own numeric user id: "publish" then lands 
 - The footer is appended by code, so it is always exact. The footer handle comes from
   `TELEGRAM_CHANNEL_ID` (or `CHANNEL_HANDLE` if the id is numeric).
 - Links in a post must come from the research material or be mentioned in it; anything else is
-  rejected so the model can't invent URLs. Hard failures (bad HTML, duplicate or unknown link)
-  never reach you or the channel; the run exits non-zero. Style misses (word count, bullet count) are
-  retried, and shown to you as-is if still off after 3 attempts.
+  rejected so the model can't invent URLs. Hard failures (duplicate or unknown link, a caption over
+  1024 characters, a cut-off reply) never reach you or the channel; the run exits non-zero. Style misses
+  (word count, bullet count, a `Try it` command that is not in the sources) are retried, and shown to
+  you as-is if still off after 3 attempts.
 - **Backup Tavily key:** set the optional `TAVILY_API_KEY_2` (secret and/or `.env`). If the first key is
   invalid, out of credits or rate-limited, the run switches to the second for its remaining searches.
   Only key-related errors trigger the switch; timeouts and bad requests do not.
@@ -92,5 +116,9 @@ and set `TELEGRAM_CHANNEL_ID` to your own numeric user id: "publish" then lands 
   unusable (a cut-off post is never published).
 - Tavily's `days` filter only applies to news searches, so general searches use a `week` window.
   If fewer than 3 unseen results are found, the window widens (3 → 7 → 14 days).
-- History keeps the last 50 entries (about 25 days at two posts a day).
-- Auto-generated visuals (Phase 2) are not implemented.
+- History keeps the last 120 entries (about 40 days at three posts a day). Each entry also records the
+  lesson (`notes`, `try_it`) that the cheat sheet and quiz are built from.
+- Social-feed sites (Instagram, Facebook, TikTok, Pinterest) are excluded from general searches.
+- The caption is short on purpose (the card carries the detail), so the 180–240 word target in
+  `REQUIREMENTS.md` no longer applies: captions are checked for 60–170 words and 1024 characters.
+- AI-generated artwork is not used: the cards are drawn by code so the text is never garbled.
