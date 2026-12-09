@@ -12,7 +12,7 @@ import anthropic
 
 from autopost import growth
 from autopost import history as history_mod
-from autopost import instagram
+from autopost import instagram, starthere
 from autopost.affiliates import DEFAULT_PATH as DEFAULT_AFFILIATES_PATH
 from autopost.affiliates import load_affiliates, with_affiliate
 from autopost.alerts import notify_failure
@@ -47,6 +47,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dry-run", action="store_true", help="Print the post; do not publish or update history.")
     parser.add_argument("--pillar", choices=sorted(PILLARS), help="Override the slot's content pillar.")
     parser.add_argument("--slot", choices=SLOTS, help="Override the slot (am = 10:00, mid = 14:00, pm = 19:00 IST).")
+    parser.add_argument("--start-here", action="store_true", help="Preview the pinned welcome post in the admin chat.")
+    parser.add_argument("--publish", action="store_true", help="With --start-here: post it to the channel and pin it.")
     parser.add_argument("--growth-report", action="store_true", help="Print the subscriber growth report and exit.")
     return parser.parse_args()
 
@@ -212,6 +214,29 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
     return 0
 
 
+def _start_here(publish: bool) -> int:
+    """The one-off pinned welcome post: previewed in the admin chat, then posted and pinned on request."""
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    target_name = "TELEGRAM_CHANNEL_ID" if publish else "ADMIN_CHAT_ID"
+    target = os.getenv(target_name, "").strip()
+    if not token or not target:
+        log.error("Missing required environment variables: TELEGRAM_BOT_TOKEN and %s", target_name)
+        return 2
+    handle = os.getenv("INSTAGRAM_HANDLE", "").strip().lstrip("@") or instagram.DEFAULT_HANDLE
+    tg = Telegram(token)
+    try:
+        if publish:
+            message_id, pinned = starthere.publish(tg, target, handle)
+            print(f"Posted message {message_id}." + ("" if pinned else " It could not be pinned: pin it by hand."))
+        else:
+            starthere.preview(tg, target, handle)
+            print("Preview sent to the admin chat. Add --publish to post it to the channel and pin it.")
+    except PublishError as exc:
+        log.error("%s", exc)
+        return 1
+    return 0
+
+
 def run() -> int:
     try:
         from dotenv import load_dotenv
@@ -221,6 +246,8 @@ def run() -> int:
         pass
 
     args = parse_args()
+    if args.start_here:
+        return _start_here(args.publish)
     if args.growth_report:
         print(growth.report(growth.load_samples(os.getenv("SUBSCRIBERS_PATH", "").strip() or growth.DEFAULT_PATH)))
         return 0

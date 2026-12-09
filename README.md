@@ -77,6 +77,19 @@ you have been accepted into:
 - It is always labelled `(affiliate link)` and appears in the approval preview, so you can drop it.
 - Only `https://` links are accepted; a bad entry is skipped, never fatal. Point `AFFILIATES_PATH` at another file if needed.
 
+## Pinned "Start here" post
+
+A fixed welcome post (what the channel gives, the schedule, how to get the most from it, the Instagram link).
+It is sent by hand, not on the schedule:
+
+```powershell
+python main.py --start-here             # preview it in the admin chat
+python main.py --start-here --publish   # post it to the channel and pin it
+```
+
+Pinning needs the bot's **Pin messages** admin right; without it the post is still sent and you pin it by
+hand. Edit the wording in `autopost/starthere.py`. Run `--publish` once, not on every change.
+
 ## Instagram kit
 
 After each post is published, the bot sends the admin chat (never the channel) the info card(s) as

@@ -52,13 +52,19 @@ class Telegram:
             raise PublishError(f"Telegram {method} error {data.get('error_code')}: {data.get('description')}")
         raise PublishError(f"Telegram {method} failed")
 
-    def send_message(self, chat_id: str, text: str, reply_markup: dict | None = None) -> int:
-        """Send an HTML message. Returns the new message id."""
+    def send_message(self, chat_id: str, text: str, reply_markup: dict | None = None, *, preview: bool = True) -> int:
+        """Send an HTML message (preview=False hides the link preview card). Returns the new message id."""
         payload: dict = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
         if reply_markup:
             payload["reply_markup"] = reply_markup
+        if not preview:
+            payload["link_preview_options"] = {"is_disabled": True}
         result = self._call("sendMessage", payload)
         return int(result["message_id"])  # type: ignore[index]
+
+    def pin_message(self, chat_id: str, message_id: int) -> None:
+        """Pin a message without notifying anyone. The bot needs the 'Pin messages' admin right."""
+        self._call("pinChatMessage", {"chat_id": chat_id, "message_id": message_id, "disable_notification": True})
 
     def get_member_count(self, chat_id: str) -> int:
         """Number of subscribers of a channel."""
