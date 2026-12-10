@@ -188,5 +188,52 @@
     "headline": "Study notes: guardrails for agent runs",
     "urls": [],
     "status": "published"
+  },
+  {
+    "date": "2026-12-10",
+    "slot": "am",
+    "pillar": "repos",
+    "headline": "LM Local: Agentic Coding Assistant for Visual Studio",
+    "urls": [
+      "https://github.com/truehot/LMLocal"
+    ],
+    "status": "published",
+    "notes": [
+      "Write tools are off by default; changes show in a Changes panel with rollback",
+      "Subagents for search, builds/tests, history, architecture, review, each with its own model",
+      "Supports LM Studio, Ollama, Jan, Llama.cpp, Unsloth, OpenAI-compatible APIs and MCP"
+    ],
+    "try_it": "In Visual Studio, open Extensions > Manage Extensions, install LM Local, then pick Ollama or LM Studio in Settings.",
+    "card": {
+      "title": "LM Local: AI Agent Inside Visual Studio",
+      "subtitle": "Agentic coding with local or cloud models, read-only until you enable writes",
+      "points": [
+        {
+          "head": "Install the extension",
+          "body": "Extensions > Manage Extensions, search LM Local, restart Visual Studio.",
+          "icon": "extension"
+        },
+        {
+          "head": "Pick a provider",
+          "body": "Settings > AI provider: LM Studio, Ollama, Jan, Llama.cpp, Unsloth or custom.",
+          "icon": "settings"
+        },
+        {
+          "head": "Use subagents",
+          "body": "Code search, builds/tests, review each use their own model and return compact results.",
+          "icon": "account_tree"
+        },
+        {
+          "head": "Enable writes safely",
+          "body": "Turn on write tools in Settings; review edits in Changes panel and roll back.",
+          "icon": "verified_user"
+        }
+      ],
+      "code": [],
+      "highlight": [
+        "LM Local",
+        "Visual Studio"
+      ]
+    }
   }
 ]
