@@ -125,9 +125,28 @@ def build_reel(spec: dict, out_path: str, *, voice: str = DEFAULT_VOICE, rate: s
 
 
 def create(client, model: str, history: list[dict], handle: str, out_path: str, *, count: int = 3, voice: str = DEFAULT_VOICE, rate: str = DEFAULT_RATE) -> dict:
-    """Write a script from the newest published posts and render it. Returns the spec plus 'seconds' and 'path'."""
+    """Write a script from the newest published posts and render it, with a cover image next to the video.
+
+    Returns the spec plus 'seconds', 'path' and 'cover' (the PNG path, or '' if the cover could not be drawn).
+    """
     from .reelscript import build_spec
 
     spec = build_spec(client, model, history, handle, count)
     info = build_reel(spec, out_path, voice=voice, rate=rate)
-    return {**spec, **info, "path": out_path}
+    return {**spec, **info, "path": out_path, "cover": save_cover(spec, out_path)}
+
+
+def cover_path(video_path: str) -> str:
+    return os.path.splitext(video_path)[0] + "-cover.png"
+
+
+def save_cover(spec: dict, video_path: str) -> str:
+    """Draw the cover next to the video. Best effort: a missing cover never costs the reel."""
+    path = cover_path(video_path)
+    try:
+        with open(path, "wb") as handle:
+            handle.write(R.cover_png(spec))
+        return path
+    except Exception as exc:
+        log.warning("The reel cover could not be made (%s)", exc)
+        return ""

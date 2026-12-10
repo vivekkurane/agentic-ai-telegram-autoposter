@@ -146,7 +146,9 @@ and a typed terminal command, and a "send this / follow" ending.
   facts) and supplies the exact bits itself: repository names, star counts, language, license (from the GitHub API)
   and the command shown on screen, so the video cannot invent a statistic. One retry lists any problems.
 - The voice is a free Microsoft neural voice (edge-tts). Set `REEL_VOICE` to another one, e.g. `en-US-AriaNeural`.
-- The MP4 is saved in `reels/` (git-ignored), sent to the admin chat, and the Instagram caption follows as a
+- A cover image is saved next to the video (`...-reel-cover.png`): the title, the items and the handle, kept in the
+  middle so the profile grid's crop does not cut them. Pick it as the cover when you post.
+- The MP4 is saved in `reels/` (git-ignored), sent to the admin chat with the cover, and the Instagram caption follows as a
   tap-to-copy message. You post it on Instagram by hand and add trending audio there if you like.
 - Needs `ffmpeg` on the PATH (and `edge-tts`, `resvg-py`, from `requirements.txt`). Rendering takes a few minutes
   because every frame is drawn, so it runs on request from your PC, not in the scheduled runs.

@@ -286,12 +286,19 @@ def _reel_command(count: int, send: bool) -> int:
     except Exception as exc:
         log.error("Could not make the reel: %s", exc)
         return 1
-    print(f"Reel saved: {made['path']} ({made['seconds']} s)\n\nCaption:\n{made['caption']}")
+    print(f"Reel saved: {made['path']} ({made['seconds']} s)")
+    if made.get("cover"):
+        print(f"Cover saved: {made['cover']}")
+    print(f"\nCaption:\n{made['caption']}")
     if send and config.admin_chat_id:
         try:
+            tg = Telegram(config.telegram_bot_token)
             with open(out, "rb") as handle_file:
-                Telegram(config.telegram_bot_token).send_video(config.admin_chat_id, handle_file.read(), os.path.basename(out))
-            Telegram(config.telegram_bot_token).send_message(config.admin_chat_id, "Reel caption (tap to copy):\n\n<code>" + html.escape(made["caption"]) + "</code>", preview=False)
+                tg.send_video(config.admin_chat_id, handle_file.read(), os.path.basename(out))
+            if made.get("cover"):
+                with open(made["cover"], "rb") as cover_file:  # as a file, so Telegram does not recompress it
+                    tg.send_document(config.admin_chat_id, cover_file.read(), os.path.basename(made["cover"]), "Cover image: pick it as the cover when you post the reel.")
+            tg.send_message(config.admin_chat_id, "Reel caption (tap to copy):\n\n<code>" + html.escape(made["caption"]) + "</code>", preview=False)
             print("Sent to the admin chat.")
         except Exception as exc:
             log.error("The reel was saved but could not be sent: %s", exc)

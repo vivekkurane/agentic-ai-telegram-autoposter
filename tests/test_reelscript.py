@@ -317,6 +317,60 @@ class SafeAreaTests(unittest.TestCase):
         self.assertGreater(float(opacity.group(1)), 0.9)
 
 
+class CoverTests(unittest.TestCase):
+    spec = {"handle": "@agenticai.genai", "title_lines": ["5 open-source AI tools", "worth installing now"],
+            "items": [{"name": n} for n in ("llm-sandbox", "agenticos", "a-rather-long-repository-name-here", "LMLocal", "localharness")]}
+
+    def test_the_cover_shows_the_title_the_items_and_the_handle(self):
+        svg = R.cover_svg(self.spec)
+        for text in ("5 open-source AI tools", "worth installing now", "llm-sandbox", "localharness", "@agenticai.genai"):
+            self.assertIn(text, svg)
+
+    def test_everything_stays_in_the_part_the_profile_grid_shows(self):
+        import re
+
+        for spec in (self.spec, dict(self.spec, title_lines=["3 AI tools"], items=self.spec["items"][:2])):
+            svg = R.cover_svg(spec)
+            rects = re.findall(r'<rect x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+)" height="([-\d.]+)" rx="\d+" fill="(#[0-9a-f]+)"', svg)
+            boxes = [(float(x), float(y), float(x) + float(w), float(y) + float(h)) for x, y, w, h, fill in rects if fill != "#10131f"]
+            self.assertTrue(boxes)
+            for left, top, right, bottom in boxes:
+                self.assertGreaterEqual(top, R.COVER_TOP)
+                self.assertLessEqual(bottom, R.COVER_BOTTOM)
+                self.assertGreaterEqual(left, R.MARGIN)
+                self.assertLessEqual(right, R.W - R.MARGIN)
+            tops = sorted(top for _, top, _, _ in boxes)
+            self.assertEqual(len(tops), len(set(tops)))  # no two boxes start on the same line: rows do not collide
+
+    def test_a_long_name_is_cut_to_fit_its_row(self):
+        self.assertNotIn("a-rather-long-repository-name-here", R.cover_svg(self.spec))
+        cut = R.fit("a-rather-long-repository-name-here", 36, 300, bold=True)
+        self.assertTrue(cut.endswith("…"))
+        self.assertLessEqual(R.text_width(cut, 36, bold=True), 300)
+        self.assertEqual(R.fit("short", 36, 300), "short")
+
+    def test_the_cover_is_a_full_size_png(self):
+        import io
+
+        from PIL import Image
+
+        png = R.cover_png(dict(self.spec, items=self.spec["items"][:3]))
+        self.assertTrue(png.startswith(b"\x89PNG"))
+        self.assertEqual(Image.open(io.BytesIO(png)).size, (R.W, R.H))
+
+    def test_the_cover_is_saved_next_to_the_video_and_a_failure_does_not_cost_the_reel(self):
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            video = os.path.join(tmp, "2026-12-10-reel.mp4")
+            path = reel.save_cover(dict(self.spec, items=self.spec["items"][:3]), video)
+            self.assertEqual(os.path.basename(path), "2026-12-10-reel-cover.png")
+            self.assertTrue(os.path.getsize(path) > 1000)
+            with mock.patch.object(R, "cover_png", side_effect=RuntimeError("boom")):
+                self.assertEqual(reel.save_cover(self.spec, video), "")
+
+
 class SendVideoTests(unittest.TestCase):
     def test_uploads_an_mp4_as_a_streamable_9x16_video(self):
         from autopost.publisher import Telegram

@@ -81,6 +81,15 @@ def wrap(text: str, size: int, max_width: float, *, bold: bool = False, mono: bo
     return lines
 
 
+def fit(text: str, size: int, max_width: float, *, bold: bool = False, mono: bool = False) -> str:
+    """One line that fits: the text itself, or cut by characters with an ellipsis (for names with no spaces)."""
+    if text_width(text, size, bold, mono) <= max_width:
+        return text
+    while text and text_width(text + "…", size, bold, mono) > max_width:
+        text = text[:-1]
+    return text.rstrip(" -_/.") + "…"
+
+
 @lru_cache(maxsize=2)
 def background(dark: bool) -> Image.Image:
     theme = DARK if dark else LIGHT
@@ -431,7 +440,8 @@ def outro_scene(scene: Scene, t: float, theme: dict) -> str:
         rp = ease_out(prog(t, 0.5 + i * 0.15, 0.35))
         row = _rect(MARGIN + 20, y, CW - 40, h, 22, theme["card"], stroke=theme["line"], shadow=True)
         row += f'<circle cx="{MARGIN + 72}" cy="{y + h / 2}" r="{min(22, h / 2 - 8):.1f}" fill="{GREEN}"/>' + _check(MARGIN + 62, y + h / 2 + 2, 18, "#ffffff")
-        row += _t(MARGIN + 120, y + h / 2 + 12, name, 34 if h >= 90 else 28, theme["ink"], mono=True)
+        fsize = 34 if h >= 90 else 28
+        row += _t(MARGIN + 120, y + h / 2 + 12, fit(name, fsize, CW - 40 - 150, mono=True), fsize, theme["ink"], mono=True)
         out.append(_group(row, dy=(1 - rp) * 40, opacity=rp))
         y += step
     return "".join(out)
@@ -474,3 +484,61 @@ def render_frame(svg: str, dark: bool) -> bytes:
     base = background(dark).copy()
     base.paste(layer, (0, 0), layer)
     return base.tobytes()
+
+
+# ----- cover ---------------------------------------------------------------------------------------------------------
+# The profile grid shows only the middle of a cover (a 3:4 crop, and 4:5 in the feed), so the title and the item names
+# stay between these lines; the area above and below is background only.
+COVER_TOP, COVER_BOTTOM = 330, 1560
+
+
+def cover_svg(spec: dict) -> str:
+    """A still cover for the reel: the title, the items it covers and the handle, inside the grid-safe middle."""
+    theme = LIGHT
+    out = []
+    top = COVER_TOP
+    chip = _rect(W / 2 - 150, top, 300, 100, 26, "#ffffff", stroke=theme["line"], shadow=True)
+    chip += _t(W / 2 - 100, top + 68, "AI", 44, BLUE, bold=True, anchor="middle")
+    chip += f'<circle cx="{W / 2 - 38}" cy="{top + 50}" r="5" fill="{BLUE}"/><circle cx="{W / 2 - 14}" cy="{top + 50}" r="5" fill="{BLUE}" opacity="0.6"/>'
+    chip += f'<circle cx="{W / 2 + 10}" cy="{top + 50}" r="5" fill="{BLUE}" opacity="0.3"/>' + _plane(W / 2 + 62, top + 28, 46, "#2aa3de")
+    out.append(chip)
+
+    lines = spec["title_lines"]
+    size = 132
+    while size > 64 and max(text_width(line, size, bold=True) for line in lines) > CW:
+        size -= 4
+    y = top + 100 + 60 + size * 0.85
+    for i, line in enumerate(lines):
+        colour = BLUE if i == len(lines) - 1 and len(lines) > 1 else theme["ink"]
+        out.append(_t(W / 2, y, line, size, colour, bold=True, anchor="middle"))
+        y += size * 1.16
+    y -= size * 0.6  # from the last baseline to just under the title
+
+    pill_h = 110
+    pill_y = COVER_BOTTOM - pill_h
+    names = [item["name"] for item in spec["items"]]
+    rows_bottom = pill_y - 50
+    step = min(136, (rows_bottom - y) / max(len(names), 1))
+    h = step - 22
+    y += (rows_bottom - y - step * len(names)) / 2  # centre the rows between the title and the handle
+    font = 46 if h >= 96 else 36 if h >= 70 else 30
+    for i, name in enumerate(names):
+        row = _rect(MARGIN, y, CW, h, 26, theme["card"], stroke=theme["line"], shadow=True)
+        box = h - 28
+        row += _rect(MARGIN + 14, y + 14, box, box, 16, "#16171c")
+        row += _t(MARGIN + 14 + box / 2, y + h / 2 + font * 0.36, str(i + 1), font, "#ffffff", bold=True, anchor="middle")
+        label = fit(name, font, CW - box - 80, bold=True)
+        row += _t(MARGIN + box + 44, y + h / 2 + font * 0.36, label, font, theme["ink"], bold=True)
+        out.append(row)
+        y += step
+    out.append(_rect(W / 2 - 330, pill_y, 660, pill_h, 55, BLUE, shadow=True))
+    out.append(_t(W / 2, pill_y + 72, spec["handle"], 50, "#ffffff", bold=True, anchor="middle"))
+    return f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">{"".join(out)}</svg>'
+
+
+def cover_png(spec: dict) -> bytes:
+    """The cover as a 1080x1920 PNG."""
+    raw = render_frame(cover_svg(spec), False)
+    buffer = io.BytesIO()
+    Image.frombytes("RGB", (W, H), raw).save(buffer, "PNG", optimize=True)
+    return buffer.getvalue()
