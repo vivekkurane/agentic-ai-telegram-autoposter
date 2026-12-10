@@ -155,6 +155,24 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("if: failure() && (steps.post.outcome != 'failure' || steps.save.outcome == 'failure')", self.text)
         self.assertIn("-o /dev/null", self.text)  # the reply (and so nothing secret) is never printed
 
+    def test_the_checkout_reads_the_branch_tip_when_the_job_starts(self):
+        # Without a ref, actions/checkout uses the commit from when the run was queued. A run that waited behind
+        # another one would then miss that run's saved ledger and could offer the same slot again.
+        checkouts = re.findall(r"- uses: actions/checkout@\S+\n((?:[ \t]+.*\n)*)", self.text)
+        self.assertEqual(len(checkouts), 1)
+        self.assertRegex(checkouts[0], r"(?m)^\s+with:\s*$")
+        self.assertRegex(checkouts[0], r"(?m)^\s+ref: \$\{\{ github\.ref_name \}\}\s*$")
+        self.assertNotRegex(checkouts[0], r"github\.sha")
+
+    def test_the_cron_that_triggered_the_run_is_logged_right_after_checkout(self):
+        start = self.text.index("- name: Show what triggered this run")
+        step = self.text[start:self.text.index("- uses:", start)]
+        self.assertIn("CRON: ${{ github.event.schedule }}", step)
+        self.assertIn('echo "Cron: ', step)
+        self.assertNotIn("secrets.", step)
+        self.assertLess(self.text.index("actions/checkout"), start)
+        self.assertLess(start, self.text.index("- name: Generate and publish post"))
+
     def test_approval_stays_on_by_default_and_runs_do_not_overlap(self):
         self.assertIn("REQUIRE_APPROVAL: ${{ vars.REQUIRE_APPROVAL || 'true' }}", self.text)
         self.assertIn("cancel-in-progress: false", self.text)

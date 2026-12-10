@@ -49,6 +49,22 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The branch tip when the job starts, not the commit from when the run was queued: a run that waited
+          # behind another one must read that run's saved ledger and history, or it could offer the slot again.
+          ref: ${{ github.ref_name }}
+
+      - name: Show what triggered this run
+        env:
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+          QUEUED_AT_COMMIT: ${{ github.sha }}
+        run: |
+          echo "Event: $EVENT"
+          echo "Cron: ${CRON:-none (not a scheduled run)}"
+          echo "Commit when queued: $QUEUED_AT_COMMIT"
+          echo "Commit checked out: $(git rev-parse HEAD)"
+          echo "Started at: $(date -u '+%Y-%m-%d %H:%M UTC')"
 
       - uses: actions/setup-python@v5
         with:
