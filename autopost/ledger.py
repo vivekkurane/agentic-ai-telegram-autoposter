@@ -235,7 +235,11 @@ def report(records: list[dict], now: datetime | None = None, days: int = REPORT_
             lines.append(f"      {record['reason']}")
     lines += ["", "Totals: " + ", ".join(f"{name} {count}" for name, count in sorted(counts.items()))]
     if delays:
-        lines.append(f"Scheduled runs started on average {round(sum(delays) / len(delays))} min after the slot time (worst {max(delays)} min).")
+        average, worst = round(sum(delays) / len(delays)), max(delays)
+        lines.append(
+            f"Scheduled runs started on average {abs(average)} min {'after' if average >= 0 else 'before'} the slot time"
+            + (f" (latest: {worst} min after)." if worst > 0 else ".")
+        )
     return "\n".join(lines)
 
 
