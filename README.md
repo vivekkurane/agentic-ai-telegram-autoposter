@@ -125,6 +125,25 @@ Search results only give a short snippet each, so before drafting a regular post
 It is one short extra Claude call and a few page reads. Any failure leaves the search results as they were, so a
 post is never lost. Set `DEEP_SOURCES=false` to turn it off.
 
+## Reels (Instagram)
+
+```powershell
+python main.py --reel              # 3 posts; add --reel-count 2..5, or --no-send to only save the file
+```
+
+Builds a 30 to 50 second vertical video (1080x1920) from the newest published posts that have a link and lessons, in
+the style of explainer reels: a spoken voiceover with word-by-word captions, a 1/3, 2/3, 3/3 progress tracker, a
+repo card with a counting star number, point rows and a typed terminal command, then a "Follow" ending.
+
+- Claude writes the script from the posts' saved facts. Code checks it (lengths, no number that is not in the
+  facts) and supplies the exact bits itself: repository names, star counts, language, license (from the GitHub API)
+  and the command shown on screen, so the video cannot invent a statistic. One retry lists any problems.
+- The voice is a free Microsoft neural voice (edge-tts). Set `REEL_VOICE` to another one, e.g. `en-US-AriaNeural`.
+- The MP4 is saved in `reels/` (git-ignored), sent to the admin chat, and the Instagram caption follows as a
+  tap-to-copy message. You post it on Instagram by hand and add trending audio there if you like.
+- Needs `ffmpeg` on the PATH (and `edge-tts`, `resvg-py`, from `requirements.txt`). Rendering takes a few minutes
+  because every frame is drawn, so it runs on request from your PC, not in the scheduled runs.
+
 ## Sharing kit (LinkedIn, X, Reddit)
 
 Every Sunday after the 10:00 AM post, and on demand, the bot picks the week's most practical topic post and

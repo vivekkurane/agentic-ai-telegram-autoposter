@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import html
 import logging
 import os
 import sys
@@ -56,6 +57,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--record-manual", action="store_true", help="Record a post made and sent by hand (needs --headline), so the bot does not repeat the topic.")
     parser.add_argument("--headline", help="With --record-manual: the headline of the post that was sent.")
     parser.add_argument("--url", action="append", default=[], help="With --record-manual: a source link of that post (repeatable).")
+    parser.add_argument("--reel", action="store_true", help="Make a voiced Instagram reel from the latest published posts and send it to the admin chat.")
+    parser.add_argument("--reel-count", type=int, default=3, choices=[2, 3, 4, 5], help="With --reel: how many posts the reel covers (default 3).")
+    parser.add_argument("--no-send", action="store_true", help="With --reel: only save the video, do not send it to the admin chat.")
     parser.add_argument("--growth-report", action="store_true", help="Print the subscriber growth report and exit.")
     return parser.parse_args()
 
@@ -262,6 +266,39 @@ def _sharing_kit_command() -> int:
     return 0 if ok else 1
 
 
+def _reel_command(count: int, send: bool) -> int:
+    """Build a reel from the newest published posts, save it under reels/ and send it to the admin chat."""
+    from autopost import reel as reel_mod
+
+    try:
+        config = load_config(False)
+    except ConfigError as exc:
+        log.error("%s", exc)
+        return 2
+    handle = "@" + (os.getenv("INSTAGRAM_HANDLE", "").strip().lstrip("@") or instagram.DEFAULT_HANDLE)
+    os.makedirs("reels", exist_ok=True)
+    out = os.path.join("reels", f"{to_ist(datetime.now(timezone.utc)).date().isoformat()}-reel.mp4")
+    try:
+        made = reel_mod.create(
+            anthropic.Anthropic(api_key=config.anthropic_api_key), config.model, history_mod.load_history(config.history_path), handle, out,
+            count=count, voice=os.getenv("REEL_VOICE", "").strip() or reel_mod.DEFAULT_VOICE,
+        )
+    except Exception as exc:
+        log.error("Could not make the reel: %s", exc)
+        return 1
+    print(f"Reel saved: {made['path']} ({made['seconds']} s)\n\nCaption:\n{made['caption']}")
+    if send and config.admin_chat_id:
+        try:
+            with open(out, "rb") as handle_file:
+                Telegram(config.telegram_bot_token).send_video(config.admin_chat_id, handle_file.read(), os.path.basename(out))
+            Telegram(config.telegram_bot_token).send_message(config.admin_chat_id, "Reel caption (tap to copy):\n\n<code>" + html.escape(made["caption"]) + "</code>", preview=False)
+            print("Sent to the admin chat.")
+        except Exception as exc:
+            log.error("The reel was saved but could not be sent: %s", exc)
+            return 1
+    return 0
+
+
 def _record_manual(headline: str | None, urls: list[str], now: datetime | None = None) -> int:
     """Remember a post sent by hand (from the Telegram studio skill) so the bot never covers the same topic or link."""
     headline = (headline or "").strip()
@@ -316,6 +353,8 @@ def run() -> int:
         return _start_here(args.publish)
     if args.sharing_kit:
         return _sharing_kit_command()
+    if args.reel:
+        return _reel_command(args.reel_count, not args.no_send)
     if args.record_manual:
         return _record_manual(args.headline, args.url)
     if args.growth_report:

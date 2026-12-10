@@ -1,0 +1,132 @@
+"""Make a voiced vertical reel (MP4) from a reel spec: voiceover, animated scenes, word-by-word captions.
+
+Needs ffmpeg on the PATH. The spec comes from reelscript.py (or can be written by hand):
+  {"handle", "title_lines", "intro", "items": [{"name", "owner", "description", "stars", "language", "license",
+   "points", "command", "narration"}], "outro", "cta_title", "cta_sub"}
+"""
+from __future__ import annotations
+
+import logging
+import os
+import shutil
+import subprocess
+import tempfile
+from collections import deque
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
+
+from . import reelrender as R
+from .reelvoice import DEFAULT_RATE, DEFAULT_VOICE, Clip, Word, synthesize
+
+log = logging.getLogger(__name__)
+
+LEAD = 0.35  # silence before a scene's voice starts
+TAIL = 0.45  # and after it
+
+
+class ReelError(Exception):
+    pass
+
+
+def _item_min_seconds(item: dict) -> float:
+    """Long enough for the card, number, points and typed command to finish animating."""
+    return 1.4 + 0.55 * len(item.get("points", [])) + (2.0 if item.get("command") else 0.6)
+
+
+def plan(spec: dict, clips: list[Clip]) -> list[R.Scene]:
+    """Lay the scenes out on a timeline from the voice clips (intro, one per item, outro)."""
+    items = spec["items"]
+    scenes: list[R.Scene] = []
+    start = 0.0
+    for index, clip in enumerate(clips):
+        if index == 0:
+            kind, data, minimum = "intro", {"title_lines": spec["title_lines"], "count": len(items), "sub": spec.get("sub", "")}, 3.2
+        elif index <= len(items):
+            kind, data, minimum = "item", items[index - 1], _item_min_seconds(items[index - 1])
+        else:
+            kind = "outro"
+            data = {"cta_title": spec["cta_title"], "cta_sub": spec["cta_sub"], "handle": spec["handle"], "recap": [i["name"] for i in items]}
+            minimum = 5.0
+        duration = max(LEAD + clip.duration + TAIL, minimum)
+        words = [Word(w.text, w.start + LEAD, w.end + LEAD) for w in clip.words]
+        scenes.append(R.Scene(kind, start, duration, words, data, dark=(kind == "outro")))
+        start += duration
+    return scenes
+
+
+def synthesize_all(spec: dict, voice: str, rate: str) -> list[Clip]:
+    texts = [spec["intro"]] + [item["narration"] for item in spec["items"]] + [spec["outro"]]
+    return [synthesize(text, voice, rate) for text in texts]
+
+
+def _render(job: tuple[str, bool]) -> bytes:
+    return R.render_frame(*job)
+
+
+def build_reel(spec: dict, out_path: str, *, voice: str = DEFAULT_VOICE, rate: str = DEFAULT_RATE, clips: list[Clip] | None = None) -> dict:
+    """Render the reel to `out_path`; returns {'seconds', 'frames'}. Raises ReelError on failure."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise ReelError("ffmpeg is not installed")
+    clips = clips or synthesize_all(spec, voice, rate)
+    scenes = plan(spec, clips)
+    labels = [item["name"] for item in spec["items"]]
+    total = scenes[-1].start + scenes[-1].duration
+    frames = int(total * R.FPS) + 1
+    chunks = [R.caption_chunks(scene.words) for scene in scenes]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        audio_inputs, delays = [], []
+        for i, (clip, scene) in enumerate(zip(clips, scenes)):
+            path = os.path.join(tmp, f"a{i}.mp3")
+            with open(path, "wb") as handle:
+                handle.write(clip.audio)
+            audio_inputs += ["-i", path]
+            delays.append(int(scene.start * 1000))
+        graph = ";".join(f"[{i + 1}:a]adelay={d}|{d}[a{i}]" for i, d in enumerate(delays))
+        mix = "".join(f"[a{i}]" for i in range(len(delays))) + f"amix=inputs={len(delays)}:normalize=0,apad[aout]"
+        command = [
+            ffmpeg, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{R.W}x{R.H}", "-r", str(R.FPS), "-i", "-",
+            *audio_inputs, "-filter_complex", f"{graph};{mix}", "-map", "0:v", "-map", "[aout]",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "21", "-preset", "veryfast", "-c:a", "aac", "-b:a", "160k",
+            "-t", f"{total:.2f}", "-movflags", "+faststart", out_path,
+        ]
+        proc = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            def jobs():
+                for frame in range(frames):
+                    t = frame / R.FPS
+                    index = max(i for i, s in enumerate(scenes) if s.start <= t)
+                    scene = scenes[index]
+                    item_index = index - 1 if scene.kind == "item" else None
+                    yield R.frame_svg(scene, t - scene.start, labels, item_index, chunks[index]), scene.dark
+
+            workers = max(1, min(os.cpu_count() or 1, 8))
+            window = workers * 3  # frames rendered ahead of the encoder: keeps memory small
+            with ProcessPoolExecutor(max_workers=workers) as pool:
+                pending: deque = deque()
+                for job in jobs():
+                    pending.append(pool.submit(_render, job))
+                    if len(pending) >= window:
+                        proc.stdin.write(pending.popleft().result())
+                while pending:
+                    proc.stdin.write(pending.popleft().result())
+            proc.stdin.close()
+            error = proc.stderr.read().decode("utf-8", "replace")
+            if proc.wait() != 0:
+                raise ReelError(f"ffmpeg failed: {error[-300:]}")
+        except BrokenPipeError:
+            raise ReelError(f"ffmpeg stopped early: {proc.stderr.read().decode('utf-8', 'replace')[-300:]}")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+    return {"seconds": round(total, 1), "frames": frames}
+
+
+def create(client, model: str, history: list[dict], handle: str, out_path: str, *, count: int = 3, voice: str = DEFAULT_VOICE, rate: str = DEFAULT_RATE) -> dict:
+    """Write a script from the newest published posts and render it. Returns the spec plus 'seconds' and 'path'."""
+    from .reelscript import build_spec
+
+    spec = build_spec(client, model, history, handle, count)
+    info = build_reel(spec, out_path, voice=voice, rate=rate)
+    return {**spec, **info, "path": out_path}

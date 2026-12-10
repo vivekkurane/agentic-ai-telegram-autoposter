@@ -1,0 +1,424 @@
+"""Frames for a reel: animated scenes drawn as SVG and turned into PNG by resvg.
+
+Style: light dotted background (one dark scene for contrast), a progress tracker (1/N) at the top, a white repo
+card, a counting number, short point rows, a typed terminal command, and word-by-word captions at the bottom.
+Everything is drawn from a plain spec (see reelscript.py), so no model-written markup is ever rendered.
+"""
+from __future__ import annotations
+
+import io
+import os
+import random
+from dataclasses import dataclass, field
+from functools import lru_cache
+from xml.sax.saxutils import escape
+
+from PIL import Image, ImageDraw, ImageFont
+
+from .card import FONT_DIR, drawable_text
+from .reelvoice import Word
+
+W, H = 1080, 1920
+FPS = 30
+
+SANS, SANS_BOLD, MONO = "IBMPlexSans-Regular.ttf", "IBMPlexSans-Bold.ttf", "JetBrainsMono-Regular.ttf"
+FONT_FILES = ("IBMPlexSans.ttf", "JetBrainsMono.ttf")
+
+LIGHT = {
+    "bg": (243, 243, 246), "dots": (232, 232, 237), "ink": "#111318", "muted": "#8a8c98", "card": "#ffffff",
+    "line": "#e3e3e9", "chip": "#ffffff", "spoken": "#111318", "unspoken": "#a4a6b2",
+}
+DARK = {
+    "bg": (12, 13, 16), "dots": (24, 25, 31), "ink": "#f4f4f7", "muted": "#8d8f9c", "card": "#1b1c22",
+    "line": "#2b2c34", "chip": "#1b1c22", "spoken": "#f4f4f7", "unspoken": "#6d6f7c",
+}
+BLUE, ORANGE, GREEN, RED = "#2f4bd8", "#e0603a", "#22a06b", "#e5484d"
+TERMINAL = "#0b0c0f"
+
+
+def ease_out(x: float) -> float:
+    x = min(max(x, 0.0), 1.0)
+    return 1 - (1 - x) ** 3
+
+
+def pop(x: float) -> float:
+    """Ease out with a small overshoot, for things that spring in."""
+    x = min(max(x, 0.0), 1.0)
+    c = 1.70158
+    return 1 + (c + 1) * (x - 1) ** 3 + c * (x - 1) ** 2
+
+
+def prog(t: float, start: float, dur: float = 0.45) -> float:
+    return min(max((t - start) / dur, 0.0), 1.0)
+
+
+@lru_cache(maxsize=64)
+def _font(name: str, size: int):
+    return ImageFont.truetype(os.path.join(FONT_DIR, name), size)
+
+
+def text_width(text: str, size: int, bold: bool = False, mono: bool = False) -> float:
+    return _font(MONO if mono else SANS_BOLD if bold else SANS, size).getlength(text)
+
+
+def wrap(text: str, size: int, max_width: float, *, bold: bool = False, mono: bool = False, max_lines: int = 99) -> list[str]:
+    lines: list[str] = []
+    current = ""
+    for word in text.split():
+        trial = f"{current} {word}".strip()
+        if current and text_width(trial, size, bold, mono) > max_width:
+            lines.append(current)
+            current = word
+        else:
+            current = trial
+    if current:
+        lines.append(current)
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        while lines[-1] and text_width(lines[-1] + "…", size, bold, mono) > max_width:
+            lines[-1] = lines[-1].rsplit(" ", 1)[0] if " " in lines[-1] else lines[-1][:-1]
+        lines[-1] += "…"
+    return lines
+
+
+@lru_cache(maxsize=2)
+def background(dark: bool) -> Image.Image:
+    theme = DARK if dark else LIGHT
+    image = Image.new("RGB", (W, H), theme["bg"])
+    draw = ImageDraw.Draw(image)
+    rng = random.Random(7)
+    cell = 36
+    for gx in range(W // cell + 1):
+        for gy in range(H // cell + 1):
+            if rng.random() < 0.07:
+                draw.rectangle((gx * cell, gy * cell, gx * cell + cell - 4, gy * cell + cell - 4), fill=theme["dots"])
+    return image
+
+
+# ----- SVG helpers ---------------------------------------------------------------------------------------------------
+
+def _t(x, y, text, size, fill, *, bold=False, mono=False, anchor="start", opacity=1.0, extra="") -> str:
+    family = "JetBrains Mono" if mono else "IBM Plex Sans"
+    weight = 700 if bold else 400
+    return (
+        f'<text x="{x:.1f}" y="{y:.1f}" font-family="{family}" font-size="{size}" font-weight="{weight}" fill="{fill}" '
+        f'text-anchor="{anchor}" opacity="{opacity:.3f}" {extra}>{escape(drawable_text(text))}</text>'
+    )
+
+
+def _rect(x, y, w, h, r, fill, *, stroke=None, shadow=False, opacity=1.0) -> str:
+    """A rounded rectangle; `shadow` adds a soft shadow made of stacked translucent rectangles (blur filters are slow)."""
+    out = ""
+    if shadow:
+        for grow, dy, alpha in ((14, 18, 0.025), (9, 13, 0.035), (4, 8, 0.045)):
+            out += (
+                f'<rect x="{x - grow:.1f}" y="{y - grow + dy:.1f}" width="{w + 2 * grow:.1f}" height="{h + 2 * grow:.1f}" '
+                f'rx="{r + grow}" fill="#10131f" opacity="{alpha * opacity:.3f}"/>'
+            )
+    st = f' stroke="{stroke}" stroke-width="2"' if stroke else ""
+    return out + f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="{r}" fill="{fill}"{st} opacity="{opacity:.3f}"/>'
+
+
+def _group(inner: str, dx=0.0, dy=0.0, scale=1.0, opacity=1.0, cx=0.0, cy=0.0) -> str:
+    if opacity <= 0.001:
+        return ""
+    tf = f"translate({dx + cx:.1f},{dy + cy:.1f}) scale({scale:.4f}) translate({-cx:.1f},{-cy:.1f})"
+    return f'<g transform="{tf}" opacity="{opacity:.3f}">{inner}</g>'
+
+
+def _star(x, y, size, fill) -> str:
+    import math
+
+    pts = []
+    for i in range(10):
+        radius = size if i % 2 == 0 else size * 0.45
+        angle = -math.pi / 2 + i * math.pi / 5
+        pts.append(f"{x + radius * math.cos(angle):.1f},{y + radius * math.sin(angle):.1f}")
+    return f'<polygon points="{" ".join(pts)}" fill="{fill}"/>'
+
+
+def _plane(x, y, size, fill) -> str:
+    s = size
+    return f'<polygon points="{x},{y + s * 0.45} {x + s},{y} {x + s * 0.62},{y + s} {x + s * 0.42},{y + s * 0.62}" fill="{fill}"/>'
+
+
+def _check(x, y, size, colour) -> str:
+    return (
+        f'<polyline points="{x},{y} {x + size * 0.38},{y + size * 0.4} {x + size},{y - size * 0.45}" fill="none" '
+        f'stroke="{colour}" stroke-width="{max(4, size * 0.2):.1f}" stroke-linecap="round" stroke-linejoin="round"/>'
+    )
+
+
+DEFS = ""
+
+
+# ----- tracker and captions ------------------------------------------------------------------------------------------
+
+def tracker(theme: dict, labels: list[str], done: list[float], count_text: str, y: float = 150) -> str:
+    """The row of N slots with the k/N label. done[i] is 0..1: how far slot i has turned from '?' into its item."""
+    size, gap = 76, 16
+    label_w = 150
+    total = len(labels) * size + (len(labels) - 1) * gap + 24 + label_w
+    x0 = (W - total) / 2
+    out = []
+    for i, label in enumerate(labels):
+        x = x0 + i * (size + gap)
+        d = done[i]
+        if d < 0.5:
+            out.append(_rect(x, y, size, size, 16, "#16171c" if theme is LIGHT else "#2a2b33"))
+            out.append(_t(x + size / 2, y + 52, "?", 46, ORANGE, bold=True, anchor="middle"))
+        scale = 1.0 + 0.18 * (1 - abs(2 * d - 1)) if 0 < d < 1 else 1.0
+        if d >= 0.5:
+            card = _rect(x, y, size, size, 16, "#ffffff", stroke=theme["line"], shadow=True)
+            card += _t(x + size / 2, y + 52, label[:1].upper(), 40, "#111318", bold=True, anchor="middle")
+            card += f'<circle cx="{x + size - 6}" cy="{y + 6}" r="9" fill="{GREEN}"/>'
+            out.append(_group(card, scale=scale, cx=x + size / 2, cy=y + size / 2))
+    tx = x0 + len(labels) * (size + gap) + 8
+    current, _, total_n = count_text.partition("/")
+    out.append(_t(tx, y + 58, current, 60, theme["ink"], bold=True))
+    out.append(_t(tx + text_width(current, 60, bold=True), y + 58, "/" + total_n, 60, BLUE, bold=False))
+    return "".join(out)
+
+
+def caption_chunks(words: list[Word], max_chars: int = 22, max_words: int = 4) -> list[list[Word]]:
+    chunks: list[list[Word]] = []
+    current: list[Word] = []
+    for word in words:
+        current.append(word)
+        text = " ".join(w.text for w in current)
+        if len(text) >= max_chars or len(current) >= max_words or word.text[-1:] in ".,?!;:":
+            chunks.append(current)
+            current = []
+    if current:
+        chunks.append(current)
+    # a one-word tail reads badly on its own: join it to the chunk before when it fits
+    if len(chunks) > 1 and len(chunks[-1]) == 1 and len(" ".join(w.text for w in chunks[-2] + chunks[-1])) <= max_chars + 6:
+        tail = chunks.pop()
+        chunks[-1] = chunks[-1] + tail
+    return chunks
+
+
+def caption(theme: dict, chunks: list[list[Word]], t: float, y: float = 1590) -> str:
+    """The caption chip for time t (seconds into the scene's narration): spoken words dark, upcoming words grey."""
+    shown = None
+    for chunk in chunks:
+        if t >= chunk[0].start - 0.05:
+            shown = chunk
+    if shown is None:
+        return ""
+    size = 64
+    space = text_width(" ", size, bold=True)
+    widths = [text_width(w.text, size, bold=True) for w in shown]
+    total = sum(widths) + space * (len(shown) - 1)
+    chip_w = total + 84
+    x0 = (W - total) / 2
+    out = [_rect((W - chip_w) / 2, y - 84, chip_w, 128, 30, theme["chip"], shadow=True)]
+    x = x0
+    for word, width in zip(shown, widths):
+        colour = theme["spoken"] if t >= word.start - 0.02 else theme["unspoken"]
+        out.append(_t(x, y, word.text, size, colour, bold=True))
+        x += width + space
+    return "".join(out)
+
+
+# ----- scenes --------------------------------------------------------------------------------------------------------
+
+@dataclass
+class Scene:
+    kind: str  # intro | item | outro
+    start: float
+    duration: float
+    words: list[Word]  # word times relative to the scene start
+    data: dict = field(default_factory=dict)
+    dark: bool = False
+
+
+def _count(value: int, p: float) -> str:
+    return f"{int(round(value * ease_out(p))):,}"
+
+
+def _repo_card(item: dict, theme: dict, y: float, t: float) -> tuple[str, float]:
+    """The white repository card; returns (svg, bottom y)."""
+    x, w, pad = 70, 940, 40
+    desc = wrap(item.get("description", ""), 31, w - 2 * pad, max_lines=2)
+    name_size = 66 if text_width(item["name"], 66, bold=True) < w - 2 * pad else 52
+    h = pad + 46 + 22 + 74 + 16 + 42 * len(desc) + 26 + 44 + pad - 6
+    owner = item.get("owner") or ""
+    out = [_rect(x, y, w, h, 30, theme["card"], stroke=theme["line"], shadow=True)]
+    cy = y + pad + 22
+    out.append(f'<circle cx="{x + pad + 22}" cy="{cy}" r="22" fill="{"#e8ebff" if theme is LIGHT else "#2a2c44"}"/>')
+    out.append(_t(x + pad + 22, cy + 11, (owner or item["name"])[:1].upper(), 30, BLUE, bold=True, anchor="middle"))
+    if owner:
+        out.append(_t(x + pad + 58, cy + 10, owner + " /", 28, BLUE, mono=True))
+    out.append(_t(x + w - pad, cy + 8, item.get("label", "Public"), 24, theme["muted"], anchor="end"))
+    ny = y + pad + 46 + 22 + 56
+    out.append(_t(x + pad, ny, item["name"], name_size, theme["ink"], bold=True))
+    nw = text_width(item["name"], name_size, bold=True)
+    out.append(f'<rect x="{x + pad}" y="{ny + 10}" width="{nw:.1f}" height="3" fill="{theme["ink"]}"/>')
+    dy = ny + 16 + 36
+    for line in desc:
+        out.append(_t(x + pad, dy, line, 31, theme["muted"]))
+        dy += 42
+    sy = dy + 26
+    sx = x + pad
+    if item.get("stars") is not None:
+        out.append(_star(sx + 14, sy - 12, 15, "#e6a700"))
+        out.append(_t(sx + 38, sy, f'{item["stars"]:,}', 29, theme["ink"], bold=True))
+        sx += 38 + text_width(f'{item["stars"]:,}', 29, bold=True) + 40
+    for key in ("license", "language"):
+        if item.get(key):
+            if key == "language":
+                out.append(f'<circle cx="{sx + 8}" cy="{sy - 10}" r="8" fill="{BLUE}"/>')
+                sx += 24
+            out.append(_t(sx, sy, item[key], 27, theme["muted"]))
+            sx += text_width(item[key], 27) + 36
+    return "".join(out), y + h
+
+
+def _points(points: list[str], theme: dict, y: float, t: float, t0: float, step: float) -> tuple[str, float]:
+    out = []
+    for i, point in enumerate(points):
+        lines = wrap(point, 32, 940 - 150, max_lines=2)
+        h = 50 + 42 * len(lines)
+        p = ease_out(prog(t, t0 + i * step))
+        row = _rect(70, y, 940, h, 24, theme["card"], stroke=theme["line"], shadow=True)
+        row += f'<circle cx="{70 + 56}" cy="{y + h / 2}" r="22" fill="{GREEN}"/>' + _check(70 + 46, y + h / 2 + 2, 20, "#ffffff")
+        for j, line in enumerate(lines):
+            row += _t(70 + 100, y + 25 + 36 + 42 * j - (0 if len(lines) > 1 else 0), line, 32, theme["ink"])
+        out.append(_group(row, dy=(1 - p) * 40, opacity=p))
+        y += h + 22
+    return "".join(out), y
+
+
+def _terminal(command: str, y: float, t: float, t0: float) -> str:
+    lines = wrap(command, 30, 940 - 120, mono=True, max_lines=2)
+    h = 96 + 44 * len(lines)
+    p = ease_out(prog(t, t0))
+    typed_total = sum(len(line) for line in lines)
+    typed = int(typed_total * min(max((t - t0 - 0.35) / 1.1, 0), 1))
+    body = _rect(70, y, 940, h, 26, TERMINAL, shadow=True)
+    for i, colour in enumerate(("#ff5f57", "#febc2e", "#28c840")):
+        body += f'<circle cx="{110 + i * 30}" cy="{y + 34}" r="8" fill="{colour}"/>'
+    left = typed
+    for j, line in enumerate(lines):
+        part = line[: max(0, min(len(line), left))]
+        left -= len(line)
+        prefix = "$ " if j == 0 else "  "
+        body += _t(110, y + 96 + 44 * j - 4, prefix + part, 30, "#e5e7ef", mono=True, extra='xml:space="preserve"')
+    return _group(body, dy=(1 - p) * 50, opacity=p), y + h
+
+
+def item_scene(scene: Scene, t: float, theme: dict) -> str:
+    item = scene.data
+    out = []
+    card, bottom = _repo_card(item, theme, 340, t)
+    p = ease_out(prog(t, 0.1, 0.55))
+    out.append(_group(card, dy=(1 - p) * 70, opacity=p))
+    y = bottom + 40
+    if item.get("stars") is not None:
+        sp = prog(t, 0.7, 0.9)
+        big = _t(W / 2, y + 150, _count(item["stars"], sp), 170, theme["ink"], bold=True, anchor="middle")
+        big += _t(W / 2, y + 228, "GitHub stars", 34, theme["muted"], anchor="middle")
+        out.append(_group(big, dy=(1 - ease_out(prog(t, 0.7, 0.4))) * 40, opacity=ease_out(prog(t, 0.7, 0.3))))
+        y += 275
+    pts, y = _points(item.get("points", []), theme, y, t, 1.3, 0.55)
+    out.append(pts)
+    if item.get("command"):
+        term, y = _terminal(item["command"], y + 6, t, 1.3 + 0.55 * len(item.get("points", [])) + 0.2)
+        out.append(term)
+    return "".join(out)
+
+
+def intro_scene(scene: Scene, t: float, theme: dict) -> str:
+    data = scene.data
+    out = []
+    chip = _rect(W / 2 - 150, 330, 300, 100, 26, "#ffffff", stroke=theme["line"], shadow=True)
+    chip += _t(W / 2 - 100, 398, "AI", 44, BLUE, bold=True, anchor="middle")
+    chip += f'<circle cx="{W / 2 - 38}" cy="380" r="5" fill="{BLUE}"/><circle cx="{W / 2 - 14}" cy="380" r="5" fill="{BLUE}" opacity="0.6"/>'
+    chip += f'<circle cx="{W / 2 + 10}" cy="380" r="5" fill="{BLUE}" opacity="0.3"/>' + _plane(W / 2 + 62, 358, 46, "#2aa3de")
+    out.append(_group(chip, dy=(1 - ease_out(prog(t, 0.0, 0.5))) * 30, opacity=ease_out(prog(t, 0.0, 0.4))))
+    lines = data["title_lines"]
+    size = 104
+    while size > 60 and max(text_width(line, size, bold=True) for line in lines) > W - 120:
+        size -= 4
+    y = 610
+    for i, line in enumerate(lines):
+        p = ease_out(prog(t, 0.25 + i * 0.28, 0.5))
+        colour = BLUE if i == len(lines) - 1 and len(lines) > 1 else theme["ink"]
+        out.append(_group(_t(W / 2, y, line, size, colour, bold=True, anchor="middle"), dy=(1 - p) * 40, opacity=p))
+        y += size * 1.18
+    n = data["count"]
+    box, gap = 150, 22
+    total = n * box + (n - 1) * gap
+    x0 = (W - total) / 2
+    by = max(y + 60, 980)
+    for i in range(n):
+        p = pop(prog(t, 1.0 + i * 0.22, 0.5))
+        x = x0 + i * (box + gap)
+        sq = _rect(x, by, box, box, 28, "#16171c", shadow=True) + _t(x + box / 2, by + 106, str(i + 1), 84, "#ffffff", bold=True, anchor="middle")
+        out.append(_group(sq, scale=max(p, 0.001), opacity=min(p * 2, 1), cx=x + box / 2, cy=by + box / 2))
+    if data.get("sub"):
+        out.append(_t(W / 2, by + box + 90, data["sub"], 30, theme["muted"], anchor="middle", mono=True))
+    return "".join(out)
+
+
+def outro_scene(scene: Scene, t: float, theme: dict) -> str:
+    data = scene.data
+    out = []
+    p = ease_out(prog(t, 0.05, 0.5))
+    out.append(_group(_t(W / 2, 470, data["cta_title"], 96, theme["ink"], bold=True, anchor="middle"), dy=(1 - p) * 40, opacity=p))
+    p = ease_out(prog(t, 0.35, 0.5))
+    out.append(_group(_t(W / 2, 560, data["cta_sub"], 38, theme["muted"], anchor="middle"), dy=(1 - p) * 30, opacity=p))
+    # follow pill
+    p = pop(prog(t, 0.6, 0.55))
+    pill = _rect(W / 2 - 330, 640, 660, 120, 60, BLUE, shadow=True) + _t(W / 2, 718, data["handle"], 52, "#ffffff", bold=True, anchor="middle")
+    out.append(_group(pill, scale=max(p, 0.001), opacity=min(p * 2, 1), cx=W / 2, cy=700))
+    # recap rows
+    y = 860
+    for i, name in enumerate(data["recap"]):
+        rp = ease_out(prog(t, 1.1 + i * 0.3, 0.45))
+        row = _rect(120, y, 840, 92, 22, theme["card"], stroke=theme["line"], shadow=True)
+        row += f'<circle cx="{120 + 52}" cy="{y + 46}" r="22" fill="{GREEN}"/>' + _check(120 + 42, y + 48, 20, "#ffffff")
+        row += _t(120 + 100, y + 58, name, 34, theme["ink"], mono=True)
+        out.append(_group(row, dy=(1 - rp) * 40, opacity=rp))
+        y += 112
+    return "".join(out)
+
+
+SCENES = {"intro": intro_scene, "item": item_scene, "outro": outro_scene}
+
+
+# ----- frame ---------------------------------------------------------------------------------------------------------
+
+def frame_svg(scene: Scene, t: float, labels: list[str], item_index: int | None, chunks: list[list[Word]]) -> str:
+    theme = DARK if scene.dark else LIGHT
+    n = len(labels)
+    done = []
+    for i in range(n):
+        if item_index is None:  # intro: nothing yet; outro: everything
+            d = 1.0 if scene.kind == "outro" else 0.0
+        elif i < item_index:
+            d = 1.0
+        elif i == item_index:
+            d = prog(t, 0.45, 0.45)
+        else:
+            d = 0.0
+        done.append(d)
+    count = sum(1 for d in done if d >= 0.5)
+    body = SCENES[scene.kind](scene, t, theme)
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">{DEFS}'
+        f"{tracker(theme, labels, done, f'{count}/{n}')}{body}{caption(theme, chunks, t)}</svg>"
+    )
+
+
+def render_frame(svg: str, dark: bool) -> bytes:
+    """One frame as raw RGB bytes."""
+    import resvg_py
+
+    fonts = [os.path.join(FONT_DIR, name) for name in FONT_FILES]
+    png = bytes(resvg_py.svg_to_bytes(svg_string=svg, font_files=fonts, skip_system_fonts=True, width=W, height=H))
+    layer = Image.open(io.BytesIO(png)).convert("RGBA")
+    base = background(dark).copy()
+    base.paste(layer, (0, 0), layer)
+    return base.tobytes()

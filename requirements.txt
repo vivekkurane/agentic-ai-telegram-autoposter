@@ -6,3 +6,4 @@ tzdata>=2024.1
 pillow>=10.0.0
 resvg-py>=0.2.0
 reportlab>=4.0
+edge-tts>=7.0

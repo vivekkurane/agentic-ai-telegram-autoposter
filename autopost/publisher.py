@@ -86,6 +86,14 @@ class Telegram:
         result = self._call("sendDocument", payload, files={"document": (filename, data, "image/png")})
         return int(result["message_id"])  # type: ignore[index]
 
+    def send_video(self, chat_id: str, data: bytes, filename: str, caption: str = "", *, width: int = 1080, height: int = 1920) -> int:
+        """Send an MP4 as a video (streamable, 9:16). Telegram allows 50 MB from bots. Returns the message id."""
+        payload: dict = {"chat_id": chat_id, "supports_streaming": "true", "width": width, "height": height}
+        if caption:
+            payload.update({"caption": caption, "parse_mode": "HTML"})
+        result = self._call("sendVideo", payload, files={"video": (filename, data, "video/mp4")}, http_timeout=120)
+        return int(result["message_id"])  # type: ignore[index]
+
     def send_media_group(self, chat_id: str, images: list[bytes], caption: str) -> int:
         """Send 2-10 PNGs as one swipeable album; the caption goes on the first. Returns the first message id."""
         media = [{"type": "photo", "media": f"attach://card{i}"} for i in range(len(images))]
