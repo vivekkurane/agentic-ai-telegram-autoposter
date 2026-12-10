@@ -286,5 +286,62 @@
         "LangGraph"
       ]
     }
+  },
+  {
+    "date": "2026-12-10",
+    "slot": "mid",
+    "pillar": "workflows",
+    "headline": "Evaluate RAG Retrieval and Generation Separately with Promptfoo",
+    "urls": [
+      "https://www.promptfoo.dev/docs/guides/evaluate-rag"
+    ],
+    "status": "skipped",
+    "notes": [
+      "Wrap retrieval in retrieve.py with call_api(query, options, context) returning an output string.",
+      "Assert with contains-all that expected files and phrases appear in retrieved results.",
+      "Point pythonExecutable at ./.venv/bin/python if you don't activate the virtualenv."
+    ],
+    "try_it": "Write retrieve.py around your vector store, add two test queries with contains-all asserts, then run npx promptfoo@latest eval.",
+    "card": {
+      "title": "Test RAG Retrieval Before Generation",
+      "subtitle": "Evaluate the two RAG steps separately to find the failing stage",
+      "points": [
+        {
+          "head": "Wrap your retriever",
+          "body": "retrieve.py exposes call_api and returns documents as one output string.",
+          "icon": "code"
+        },
+        {
+          "head": "Write test cases",
+          "body": "Use a {{ query }} prompt and add one test per real user question.",
+          "icon": "checklist"
+        },
+        {
+          "head": "Assert on evidence",
+          "body": "contains-all checks that expected files and key phrases were retrieved.",
+          "icon": "fact_check"
+        },
+        {
+          "head": "Run and iterate",
+          "body": "Run eval, fix retrieval first, then add generation checks like context-adherence.",
+          "icon": "play_arrow"
+        }
+      ],
+      "code": [
+        "prompts:",
+        "  - '{{ query }}'",
+        "providers: [file://retrieve.py]"
+      ],
+      "flow": [
+        "Query",
+        "Retrieve",
+        "Assert",
+        "Generate"
+      ],
+      "highlight": [
+        "Retrieval",
+        "Generation"
+      ]
+    }
   }
 ]

@@ -26,5 +26,18 @@
     "updated_at": "2026-12-10T12:54:01+05:30",
     "headline": "Bound Your LangGraph Agent Loops Before They Burn Tokens",
     "message_id": 32
+  },
+  {
+    "slot_id": "2026-12-10-1400-IST+2",
+    "date": "2026-12-10",
+    "slot": "mid",
+    "attempts": 1,
+    "pillar": "workflows",
+    "status": "skipped",
+    "trigger": "manual",
+    "run_id": "48522808921",
+    "started_at": "2026-12-10T15:44:38+05:30",
+    "updated_at": "2026-12-10T15:47:23+05:30",
+    "headline": "Evaluate RAG Retrieval and Generation Separately with Promptfoo"
   }
 ]
