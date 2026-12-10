@@ -343,5 +343,14 @@
         "Generation"
       ]
     }
+  },
+  {
+    "date": "2026-12-10",
+    "slot": "pm",
+    "pillar": "interview",
+    "headline": "Interview prep: agents, RAG and safe code",
+    "urls": [],
+    "status": "published",
+    "message_id": 33
   }
 ]
