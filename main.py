@@ -15,7 +15,7 @@ import anthropic
 
 from autopost import growth
 from autopost import history as history_mod
-from autopost import instagram, ledger, sharing, starthere
+from autopost import curriculum, instagram, ledger, sharing, starthere
 from autopost.affiliates import DEFAULT_PATH as DEFAULT_AFFILIATES_PATH
 from autopost.affiliates import load_affiliates, with_affiliate
 from autopost.alerts import notify_failure
@@ -66,6 +66,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--growth-report", action="store_true", help="Print the subscriber growth report and exit.")
     parser.add_argument("--force", action="store_true", help="Post even if this slot is already handled in the ledger (a deliberate extra post).")
     parser.add_argument("--ledger-report", action="store_true", help="Print the slots of the last 7 days (status and delay) and exit.")
+    parser.add_argument(
+        "--curriculum-report", action="store_true",
+        help="Print the curriculum (series progress, repeated topics, proposed weekly plan) and exit. Reads files only.",
+    )
     return parser.parse_args()
 
 
@@ -436,6 +440,19 @@ def _start_here(publish: bool) -> int:
     return 0
 
 
+def _curriculum_report() -> int:
+    """Read-only: load the curriculum and history and print the report. Needs no credentials, uses no network,
+    writes nothing. No posting run reads the curriculum yet (P1.1)."""
+    try:
+        plan = curriculum.load(os.getenv("CURRICULUM_PATH", "").strip() or curriculum.DEFAULT_PATH)
+        history = history_mod.load_history(os.getenv("HISTORY_PATH", "").strip() or DEFAULT_HISTORY_PATH)
+    except (OSError, ValueError) as exc:  # CurriculumError and bad JSON are ValueErrors
+        log.error("Curriculum report failed: %s", exc)
+        return 2
+    print(curriculum.report(plan, history))
+    return 0
+
+
 def run() -> int:
     try:
         from dotenv import load_dotenv
@@ -459,6 +476,8 @@ def run() -> int:
     if args.ledger_report:
         print(ledger.report(ledger.load(os.getenv("LEDGER_PATH", "").strip() or ledger.DEFAULT_PATH)))
         return 0
+    if args.curriculum_report:
+        return _curriculum_report()
     dry_run = args.dry_run or _truthy(os.getenv("DRY_RUN"))
     force = args.force or _truthy(os.getenv("FORCE_EXTRA"))
     try:

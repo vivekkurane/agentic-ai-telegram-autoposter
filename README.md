@@ -120,6 +120,37 @@ python main.py --ledger-report
 prints the slots of the last 7 days with their status and how late each run started. `LEDGER_PATH` overrides
 the file location.
 
+## Curriculum (planning only, P1.1)
+
+`curriculum.json` is the channel's learning plan:
+- three levels (Beginner, Intermediate, Advanced) and topic categories with subtopics;
+- three learning paths, and numbered series on two tracks: LEARN (tutorials) and BUILD (code and project steps);
+- for each lesson: a title, level, the reader's problem, an objective, an outcome, the concepts to cover, one to
+  three mistakes to warn about, prerequisites and official source domains.
+
+The number of lessons is never written down; it is counted from the series. Within a series, part N needs part
+N-1. A lesson can also need lessons from other series and other paths. A lesson never needs a harder level, and
+prerequisites can never form a cycle. `autopost/curriculum.py` checks all of this, and the test step runs that
+check on every run, so a broken edit stops the run before anything is drafted.
+
+**Nothing that posts reads the curriculum yet.** The schedule (`SLOT_SCHEDULE` in `autopost/pillars.py`),
+drafting, approval and the ledger are unchanged. The proposed LEARN / BUILD / PRACTICE week in `weekly_plan` is
+data only; switching it on is a later step that needs approval.
+
+```powershell
+python main.py --curriculum-report
+```
+
+prints:
+- each series as active, queued, blocked (with the missing lesson) or completed, for both tracks;
+- each path's progress. Lessons count as done once posts record a `lesson_id`; none do yet;
+- the subtopics of the posts of the last 7 and 30 days, with repeated topics. They are matched by keywords, so
+  they are approximate, and marked PRELIMINARY while the history is shorter than the window;
+- the proposed weekly plan and its content mix.
+
+It needs no credentials, makes no network call and writes no file. `CURRICULUM_PATH` and `HISTORY_PATH` override
+the file locations. To add a series, add it to `series` and to one path in `paths`, then run the tests.
+
 ## Earning: affiliate links
 
 `affiliates.json` (empty by default) lists the programs you have joined. Add real links only from programs

@@ -85,4 +85,5 @@ flowchart LR
 | Delivery | `publisher.py`, `approval.py`, `notes_page.py`, `notespdf.py` |
 | Growth and earning | `growth.py`, `affiliates.py`, `instagram.py`, `sharing.py`, `starthere.py` |
 | Reliability | `ledger.py` (slot IDs, execution ledger), `statefiles.py` (merge before push), `alerts.py`, `runalert.py` (run failure alert; `autopost-watchdog.yml` backs it up), `redact.py` (blanks credentials in alerts) |
-| State | `history.json`, `ledger.json`, `subscribers.csv`, `affiliates.json` |
+| Curriculum (planning only) | `curriculum.py` reads `curriculum.json` (levels, topics, paths, series, lessons, proposed weekly plan); used only by `--curriculum-report`, not by any posting run |
+| State | `history.json`, `ledger.json`, `subscribers.csv`, `affiliates.json`; `curriculum.json` (hand-edited, never written by a run) |
