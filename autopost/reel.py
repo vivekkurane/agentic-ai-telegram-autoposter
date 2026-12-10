@@ -20,8 +20,8 @@ from .reelvoice import DEFAULT_RATE, DEFAULT_VOICE, Clip, Word, synthesize
 
 log = logging.getLogger(__name__)
 
-LEAD = 0.35  # silence before a scene's voice starts
-TAIL = 0.45  # and after it
+LEAD = 0.15  # silence before a scene's voice starts (kept short: dead air loses viewers)
+TAIL = 0.25  # and after it
 
 
 class ReelError(Exception):
@@ -30,7 +30,8 @@ class ReelError(Exception):
 
 def _item_min_seconds(item: dict) -> float:
     """Long enough for the card, number, points and typed command to finish animating."""
-    return 1.4 + 0.55 * len(item.get("points", [])) + (2.0 if item.get("command") else 0.6)
+    beat_one = 2.2 if item.get("stars") is not None or item.get("takeaway") else 0.8
+    return beat_one + 0.35 * len(item.get("points", [])) + (1.8 if item.get("command") else 0.8)
 
 
 def plan(spec: dict, clips: list[Clip]) -> list[R.Scene]:
@@ -40,13 +41,13 @@ def plan(spec: dict, clips: list[Clip]) -> list[R.Scene]:
     start = 0.0
     for index, clip in enumerate(clips):
         if index == 0:
-            kind, data, minimum = "intro", {"title_lines": spec["title_lines"], "count": len(items), "sub": spec.get("sub", "")}, 3.2
+            kind, data, minimum = "intro", {"title_lines": spec["title_lines"], "count": len(items), "sub": spec.get("sub", "")}, 2.0
         elif index <= len(items):
             kind, data, minimum = "item", items[index - 1], _item_min_seconds(items[index - 1])
         else:
             kind = "outro"
             data = {"cta_title": spec["cta_title"], "cta_sub": spec["cta_sub"], "handle": spec["handle"], "recap": [i["name"] for i in items]}
-            minimum = 5.0
+            minimum = 2.6
         duration = max(LEAD + clip.duration + TAIL, minimum)
         words = [Word(w.text, w.start + LEAD, w.end + LEAD) for w in clip.words]
         scenes.append(R.Scene(kind, start, duration, words, data, dark=(kind == "outro")))

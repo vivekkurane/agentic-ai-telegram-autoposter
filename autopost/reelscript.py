@@ -35,7 +35,7 @@ FACTS:
 Reply with ONLY a JSON object:
 {{
   "title_lines": ["1 or 2 short lines for the opening title, each at most 22 characters, e.g. \\"{count} AI tools\\", \\"worth trying\\""],
-  "intro": "the opening line, at most 22 words: a hook that makes a builder keep watching; name the number of items",
+  "intro": "the spoken hook, at most 6 words, said in about 2 seconds: the payoff first, no greeting, no list of the items",
   "items": [
     {{
       "index": the FACT number this item is about,
@@ -43,12 +43,12 @@ Reply with ONLY a JSON object:
       "description": "one line on what it is, at most 90 characters",
       "takeaway": "the one idea to remember, shown big on screen: a punchy phrase of at most 34 characters, e.g. \\"Cap loops at 5 steps\\"",
       "points": ["one or two short points a builder cares about, each at most 48 characters"],
-      "narration": "spoken, 18 to 28 words: start with the ordinal ('One.', 'Two.', ...) and the name, then what it does and why it is useful"
+      "narration": "spoken, 12 to 18 words in short sentences: the ordinal ('One.', 'Two.', ...), the name, then the one thing it does that a builder wants"
     }}
   ],
-  "outro": "the closing line, at most 24 words: follow for a new AI tool or workflow every day",
-  "cta_title": "at most 24 characters, e.g. Follow for more",
-  "cta_sub": "at most 44 characters",
+  "outro": "the closing line, at most 12 words: ask the viewer to send this to a builder who needs it, then to follow",
+  "cta_title": "at most 24 characters, e.g. Send this to a builder",
+  "cta_sub": "at most 44 characters, e.g. Follow for a new AI tool every day",
   "caption": "an Instagram caption, at most 500 characters: a hook line, one line per item, a question to drive comments, 4 to 6 hashtags"
 }}
 
@@ -159,11 +159,11 @@ def check(data: dict, count: int, facts: str) -> list[str]:
         issues.append("title_lines must be 1 or 2 strings of at most 22 characters")
     else:
         numbers_ok("title", " ".join(lines))
-    for key, limit in (("intro", 22), ("outro", 24)):
+    for key, limit in (("intro", 6), ("outro", 12)):
         value = data.get(key)
-        if not isinstance(value, str) or not 3 <= _words(value) <= limit + 4:
+        if not isinstance(value, str) or not 3 <= _words(value) <= limit + 2:
             issues.append(f"{key} must be a sentence of at most {limit} words")
-        else:
+        if isinstance(value, str):
             numbers_ok(key, value)
     for key, limit in (("cta_title", 24), ("cta_sub", 44)):
         value = data.get(key)
@@ -195,9 +195,9 @@ def check(data: dict, count: int, facts: str) -> list[str]:
             numbers_ok(f"item {position} takeaway", takeaway)
         if not isinstance(points, list) or not 1 <= len(points) <= 2 or not all(isinstance(p, str) and 0 < len(p) <= 52 for p in points):
             issues.append(f"item {position}: points must be 1 or 2 strings of at most 52 characters")
-        if not isinstance(narration, str) or not 12 <= _words(narration) <= 32:
-            issues.append(f"item {position}: narration must be 18 to 28 words")
-        else:
+        if not isinstance(narration, str) or not 8 <= _words(narration) <= 21:
+            issues.append(f"item {position}: narration must be 12 to 18 words")
+        if isinstance(narration, str):
             numbers_ok(f"item {position} narration", narration)
         if isinstance(desc, str):
             numbers_ok(f"item {position} description", desc)

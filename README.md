@@ -131,9 +131,16 @@ post is never lost. Set `DEEP_SOURCES=false` to turn it off.
 python main.py --reel              # 3 posts; add --reel-count 2..5, or --no-send to only save the file
 ```
 
-Builds a 30 to 50 second vertical video (1080x1920) from the newest published posts that have a link and lessons, in
-the style of explainer reels: a spoken voiceover with word-by-word captions, a 1/3, 2/3, 3/3 progress tracker, a
-repo card with a counting star number, point rows and a typed terminal command, then a "Follow" ending.
+Builds a short vertical video (1080x1920, about 25 to 35 seconds for three posts) from the newest published posts
+that have a link and lessons, in the style of explainer reels: a spoken voiceover with word-by-word captions, a
+1/3, 2/3, 3/3 progress tracker, a repo card, a counting star number (or the takeaway in big text), then point rows
+and a typed terminal command, and a "send this / follow" ending.
+
+- Tool posts come first and at most one article is added, because repo cards with stars and a command look best.
+- Made for how reels are watched: the title is readable on the first frame and the first item starts within about
+  3 seconds; each item has two beats so something changes every few seconds; and everything stays inside
+  Instagram's safe area (clear of the top 270 px, the bottom 460 px and the side edges, where the app draws its
+  own buttons and caption).
 
 - Claude writes the script from the posts' saved facts. Code checks it (lengths, no number that is not in the
   facts) and supplies the exact bits itself: repository names, star counts, language, license (from the GitHub API)

@@ -22,7 +22,7 @@ HISTORY = [
 def script(count=3, **override):
     data = {
         "title_lines": [f"{count} AI tools", "worth trying"],
-        "intro": "Three tools every AI builder should try this week.",
+        "intro": "Three tools every builder should try.",
         "items": [
             {"index": i, "name": f"Tool {i}", "description": f"Tool number {i} does something useful for you", "takeaway": "Remember this one idea", "points": ["Short point here"],
              "narration": "One. Tool. It does a useful thing for builders and it keeps your machine safe while you work today."}
@@ -105,9 +105,9 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(S.check(script(), 3, self.facts), [])
 
     def test_numbers_that_are_not_in_the_facts_are_rejected(self):
-        bad = script(intro="These tools cut your costs by 73 percent for every single builder.")
+        bad = script(intro="These tools cut your costs by 73 percent.")
         self.assertTrue(any("73" in issue for issue in S.check(bad, 3, self.facts)))
-        ok = script(intro="These tools run 73 times in the facts, so it is allowed here today.")
+        ok = script(intro="These tools ran 73 times in the facts.")
         self.assertEqual(S.check(ok, 3, self.facts + " 73"), [])
 
     def test_wrong_item_count_lengths_and_duplicates_are_reported(self):
@@ -222,13 +222,13 @@ class RenderTests(unittest.TestCase):
     def test_the_takeaway_fills_the_space_when_there_are_no_stars(self):
         item = dict(self.item, stars=None, command=None, takeaway="Cap loops at 5 steps")
         scene = R.Scene("item", 0, 6, [], item)
-        svg = R.frame_svg(scene, 3.0, ["a"], 0, [])
-        self.assertIn("Cap loops at 5 steps", svg)
+        svg = R.frame_svg(scene, 1.2, ["a"], 0, [])
+        self.assertIn("Cap loops", svg)  # big text wraps, so the phrase is spread over lines
         self.assertIn("THE TAKEAWAY", svg)
-        with_stars = R.frame_svg(R.Scene("item", 0, 6, [], dict(self.item, takeaway="Cap loops at 5 steps")), 3.0, ["a"], 0, [])
+        with_stars = R.frame_svg(R.Scene("item", 0, 6, [], dict(self.item, takeaway="Cap loops at 5 steps")), 1.2, ["a"], 0, [])
         self.assertNotIn("THE TAKEAWAY", with_stars)
         long = dict(item, takeaway="word " * 12)
-        self.assertIn("THE TAKEAWAY", R.frame_svg(R.Scene("item", 0, 6, [], long), 3.0, ["a"], 0, []))
+        self.assertIn("THE TAKEAWAY", R.frame_svg(R.Scene("item", 0, 6, [], long), 1.2, ["a"], 0, []))
 
     def test_captions_grey_out_words_not_yet_spoken(self):
         words = [Word("Run", 0.0, 0.2), Word("code", 0.3, 0.5), Word("safely.", 0.6, 1.0)]
@@ -248,6 +248,73 @@ class RenderTests(unittest.TestCase):
         spoken = [("One", 0.0, 0.2), ("Sandbox", 0.3, 0.6)]
         self.assertEqual([w.text for w in _with_punctuation(spoken, "One. Sandbox!")], ["One.", "Sandbox!"])
         self.assertEqual([w.text for w in _with_punctuation(spoken, "One Sandbox runs")], ["One", "Sandbox"])
+
+
+class SafeAreaTests(unittest.TestCase):
+    """Instagram covers the top, the bottom and the right edge of a reel with its own interface."""
+
+    worst = {"name": "a-rather-long-repository", "owner": "some-organisation", "description": "word " * 30, "stars": 123456, "language": "TypeScript",
+             "license": "Apache-2.0", "takeaway": "Cap loops at 5 steps", "points": ["point " * 12, "point " * 12], "command": "uv tool install " + "x" * 50}
+
+    def boxes(self, svg):
+        import re
+
+        rects = re.findall(r'<rect x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+)" height="([-\d.]+)" rx="\d+" fill="(#[0-9a-f]+)"', svg)
+        out = [(float(x), float(y), float(x) + float(w), float(y) + float(h)) for x, y, w, h, fill in rects if fill != "#10131f"]  # not the shadows
+        texts = [(float(x), float(y)) for x, y in re.findall(r'<text x="([-\d.]+)" y="([-\d.]+)"', svg)]
+        return out, texts
+
+    def check(self, svg):
+        rects, texts = self.boxes(svg)
+        self.assertTrue(rects and texts)
+        for left, top, right, bottom in rects:
+            self.assertGreaterEqual(top, R.SAFE_TOP)
+            self.assertLessEqual(bottom, R.SAFE_BOTTOM)
+            self.assertGreaterEqual(left, R.MARGIN - 45)
+            self.assertLessEqual(right, R.W - R.MARGIN + 45)
+        for _, y in texts:
+            self.assertGreater(y, R.SAFE_TOP)
+            self.assertLess(y, R.SAFE_BOTTOM)
+
+    def test_every_scene_stays_inside_the_safe_area(self):
+        words = [Word("Evaluate", 0.2, 0.6), Word("retrieval-augmented", 0.7, 1.2), Word("generation.", 1.3, 1.9)]
+        chunks = R.caption_chunks(words)
+        labels = ["a", "b", "c", "d", "e"]
+        scenes = [
+            R.Scene("intro", 0, 3, words, {"title_lines": ["5 open-source AI tools", "worth installing now"], "count": 5, "sub": ""}),
+            R.Scene("item", 3, 8, words, self.worst),
+            R.Scene("item", 3, 8, words, dict(self.worst, stars=None, takeaway="word " * 8)),
+            R.Scene("outro", 11, 4, words, {"cta_title": "Send this to a builder!!", "cta_sub": "Follow for a new AI tool every day", "handle": "@agenticai.genai", "recap": labels}, dark=True),
+        ]
+        for scene in scenes:
+            for t in (1.9, scene.duration - 0.05):
+                self.check(R.frame_svg(scene, t, labels, 1 if scene.kind == "item" else None, chunks))
+
+    def test_points_never_run_into_the_captions(self):
+        scene = R.Scene("item", 0, 8, [], self.worst)
+        rects, _ = self.boxes(R.frame_svg(scene, 7.9, ["a"], 0, []))
+        self.assertLessEqual(max(bottom for _, _, _, bottom in rects), R.CAPTION_Y - 84)
+
+    def test_the_big_number_gives_way_to_the_points(self):
+        item = dict(self.worst, points=["One", "Two"], command="uvx tool")
+        scene = R.Scene("item", 0, 7, [], item)
+        switch = R.item_switch(item, 7)
+        self.assertTrue(1.8 <= switch <= 7 - 2.5)
+        early = R.frame_svg(scene, switch - 0.5, ["a"], 0, [])
+        late = R.frame_svg(scene, 6.9, ["a"], 0, [])
+        self.assertIn("GitHub stars", early)
+        self.assertNotIn(">One<", early)
+        self.assertNotIn("GitHub stars", late)
+        self.assertIn(">One<", late)
+        self.assertIn("uvx tool", late)
+
+    def test_the_title_is_readable_on_the_first_frame(self):
+        scene = R.Scene("intro", 0, 3, [], {"title_lines": ["3 AI tools", "worth trying"], "count": 3, "sub": ""})
+        svg = R.frame_svg(scene, 0.0, ["a", "b", "c"], None, [])
+        import re
+
+        opacity = re.search(r'opacity="([\d.]+)"><text[^>]*>3 AI tools', svg)
+        self.assertGreater(float(opacity.group(1)), 0.9)
 
 
 class SendVideoTests(unittest.TestCase):

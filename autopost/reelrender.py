@@ -152,9 +152,21 @@ def _check(x, y, size, colour) -> str:
 DEFS = ""
 
 
+# ----- layout ----------------------------------------------------------------------------------------------------------
+# Instagram draws its own interface over a reel: roughly the top 250 px (header), the bottom 420-460 px (name, caption,
+# audio) and a strip on the right (buttons). Everything that must be read stays inside this box.
+SAFE_TOP, SAFE_BOTTOM = 270, 1460
+MARGIN = 100
+CW = W - 2 * MARGIN  # content width
+TRACKER_Y = SAFE_TOP + 10
+CAPTION_Y = SAFE_BOTTOM - 46  # text baseline; the chip spans y-84 .. y+44
+CONTENT_TOP = 400
+CONTENT_BOTTOM = CAPTION_Y - 84 - 30
+
+
 # ----- tracker and captions ------------------------------------------------------------------------------------------
 
-def tracker(theme: dict, labels: list[str], done: list[float], count_text: str, y: float = 150) -> str:
+def tracker(theme: dict, labels: list[str], done: list[float], count_text: str, y: float = TRACKER_Y) -> str:
     """The row of N slots with the k/N label. done[i] is 0..1: how far slot i has turned from '?' into its item."""
     size, gap = 76, 16
     label_w = 150
@@ -180,7 +192,7 @@ def tracker(theme: dict, labels: list[str], done: list[float], count_text: str, 
     return "".join(out)
 
 
-def caption_chunks(words: list[Word], max_chars: int = 22, max_words: int = 4) -> list[list[Word]]:
+def caption_chunks(words: list[Word], max_chars: int = 20, max_words: int = 4) -> list[list[Word]]:
     chunks: list[list[Word]] = []
     current: list[Word] = []
     for word in words:
@@ -192,14 +204,14 @@ def caption_chunks(words: list[Word], max_chars: int = 22, max_words: int = 4) -
     if current:
         chunks.append(current)
     # a one-word tail reads badly on its own: join it to the chunk before when it fits
-    if len(chunks) > 1 and len(chunks[-1]) == 1 and len(" ".join(w.text for w in chunks[-2] + chunks[-1])) <= max_chars + 6:
+    if len(chunks) > 1 and len(chunks[-1]) == 1 and len(" ".join(w.text for w in chunks[-2] + chunks[-1])) <= max_chars + 4:
         tail = chunks.pop()
         chunks[-1] = chunks[-1] + tail
     return chunks
 
 
-def caption(theme: dict, chunks: list[list[Word]], t: float, y: float = 1590) -> str:
-    """The caption chip for time t (seconds into the scene's narration): spoken words dark, upcoming words grey."""
+def caption(theme: dict, chunks: list[list[Word]], t: float, y: float = CAPTION_Y) -> str:
+    """The caption chip for time t (seconds into the scene): spoken words dark, upcoming words grey."""
     shown = None
     for chunk in chunks:
         if t >= chunk[0].start - 0.05:
@@ -207,6 +219,8 @@ def caption(theme: dict, chunks: list[list[Word]], t: float, y: float = 1590) ->
     if shown is None:
         return ""
     size = 64
+    while size > 40 and sum(text_width(w.text, size, bold=True) for w in shown) + text_width(" ", size, bold=True) * (len(shown) - 1) > CW - 84:
+        size -= 4
     space = text_width(" ", size, bold=True)
     widths = [text_width(w.text, size, bold=True) for w in shown]
     total = sum(widths) + space * (len(shown) - 1)
@@ -239,10 +253,11 @@ def _count(value: int, p: float) -> str:
 
 def _repo_card(item: dict, theme: dict, y: float, t: float) -> tuple[str, float]:
     """The white repository card; returns (svg, bottom y)."""
-    x, w, pad = 70, 940, 40
+    x, w, pad = MARGIN, CW, 38
     desc = wrap(item.get("description", ""), 31, w - 2 * pad, max_lines=2)
     name_size = 66 if text_width(item["name"], 66, bold=True) < w - 2 * pad else 52
-    h = pad + 46 + 22 + 74 + 16 + 42 * len(desc) + 26 + 44 + pad - 6
+    meta = item.get("stars") is not None or item.get("license") or item.get("language")
+    h = pad + 46 + 22 + 74 + 16 + 42 * len(desc) + (26 + 44 if meta else 10) + pad - 6
     owner = item.get("owner") or ""
     out = [_rect(x, y, w, h, 30, theme["card"], stroke=theme["line"], shadow=True)]
     cy = y + pad + 22
@@ -278,130 +293,147 @@ def _repo_card(item: dict, theme: dict, y: float, t: float) -> tuple[str, float]
 def _points(points: list[str], theme: dict, y: float, t: float, t0: float, step: float) -> tuple[str, float]:
     out = []
     for i, point in enumerate(points):
-        lines = wrap(point, 32, 940 - 150, max_lines=2)
+        lines = wrap(point, 32, CW - 150, max_lines=2)
         h = 50 + 42 * len(lines)
-        p = ease_out(prog(t, t0 + i * step))
-        row = _rect(70, y, 940, h, 24, theme["card"], stroke=theme["line"], shadow=True)
-        row += f'<circle cx="{70 + 56}" cy="{y + h / 2}" r="22" fill="{GREEN}"/>' + _check(70 + 46, y + h / 2 + 2, 20, "#ffffff")
+        p = ease_out(prog(t, t0 + i * step, 0.35))
+        row = _rect(MARGIN, y, CW, h, 24, theme["card"], stroke=theme["line"], shadow=True)
+        row += f'<circle cx="{MARGIN + 56}" cy="{y + h / 2}" r="22" fill="{GREEN}"/>' + _check(MARGIN + 46, y + h / 2 + 2, 20, "#ffffff")
         for j, line in enumerate(lines):
-            row += _t(70 + 100, y + 25 + 36 + 42 * j - (0 if len(lines) > 1 else 0), line, 32, theme["ink"])
+            row += _t(MARGIN + 100, y + 25 + 36 + 42 * j, line, 32, theme["ink"])
         out.append(_group(row, dy=(1 - p) * 40, opacity=p))
         y += h + 22
     return "".join(out), y
 
 
-def _terminal(command: str, y: float, t: float, t0: float) -> str:
-    lines = wrap(command, 30, 940 - 120, mono=True, max_lines=2)
+def _terminal(command: str, y: float, t: float, t0: float) -> tuple[str, float]:
+    lines = wrap(command, 30, CW - 120, mono=True, max_lines=2)
     h = 96 + 44 * len(lines)
-    p = ease_out(prog(t, t0))
+    p = ease_out(prog(t, t0, 0.35))
     typed_total = sum(len(line) for line in lines)
-    typed = int(typed_total * min(max((t - t0 - 0.35) / 1.1, 0), 1))
-    body = _rect(70, y, 940, h, 26, TERMINAL, shadow=True)
+    typed = int(typed_total * min(max((t - t0 - 0.3) / 0.9, 0), 1))
+    body = _rect(MARGIN, y, CW, h, 26, TERMINAL, shadow=True)
     for i, colour in enumerate(("#ff5f57", "#febc2e", "#28c840")):
-        body += f'<circle cx="{110 + i * 30}" cy="{y + 34}" r="8" fill="{colour}"/>'
+        body += f'<circle cx="{MARGIN + 40 + i * 30}" cy="{y + 34}" r="8" fill="{colour}"/>'
     left = typed
     for j, line in enumerate(lines):
         part = line[: max(0, min(len(line), left))]
         left -= len(line)
         prefix = "$ " if j == 0 else "  "
-        body += _t(110, y + 96 + 44 * j - 4, prefix + part, 30, "#e5e7ef", mono=True, extra='xml:space="preserve"')
+        body += _t(MARGIN + 40, y + 96 + 44 * j - 4, prefix + part, 30, "#e5e7ef", mono=True, extra='xml:space="preserve"')
     return _group(body, dy=(1 - p) * 50, opacity=p), y + h
 
 
-def _takeaway(text: str, theme: dict, y: float, t: float) -> tuple[str, float]:
-    """The idea to remember as big on-screen text (used when there is no star count). Returns (svg, height)."""
+def _takeaway(text: str, theme: dict, y: float, t: float, fade: float = 1.0) -> str:
+    """The idea to remember as big on-screen text (used when there is no star count)."""
     size = 96
-    lines = wrap(text, size, W - 160, bold=True)
+    lines = wrap(text, size, CW, bold=True)
     while len(lines) > 3 and size > 60:
         size -= 6
-        lines = wrap(text, size, W - 160, bold=True)
+        lines = wrap(text, size, CW, bold=True)
     lines = lines[:3]
     inner = _t(W / 2, y + 36, "THE TAKEAWAY", 28, BLUE, bold=True, anchor="middle", extra='letter-spacing="4"')
     for i, line in enumerate(lines):
         inner += _t(W / 2, y + 36 + 40 + size * (i + 0.85) * 1.1, line, size, theme["ink"], bold=True, anchor="middle")
-    p = ease_out(prog(t, 0.7, 0.5))
-    height = 36 + 40 + size * 1.1 * len(lines) + 60
-    return _group(inner, dy=(1 - p) * 40, opacity=p), height
+    p = ease_out(prog(t, 0.5, 0.4))
+    return _group(inner, dy=(1 - p) * 40, opacity=p * fade)
+
+
+def item_switch(item: dict, duration: float) -> float:
+    """When the stage under the card swaps from the big number or takeaway (beat 1) to the points and command (beat 2).
+
+    Two beats keep everything inside the safe area and give the eye something new every few seconds.
+    """
+    if item.get("stars") is None and not item.get("takeaway"):
+        return 0.8
+    tail = 0.35 * len(item.get("points", [])) + (1.8 if item.get("command") else 0.8)
+    return max(1.8, min(max(2.2, duration * 0.42), duration - tail))
 
 
 def item_scene(scene: Scene, t: float, theme: dict) -> str:
     item = scene.data
     out = []
-    card, bottom = _repo_card(item, theme, 340, t)
-    p = ease_out(prog(t, 0.1, 0.55))
-    out.append(_group(card, dy=(1 - p) * 70, opacity=p))
-    y = bottom + 40
+    card, bottom = _repo_card(item, theme, CONTENT_TOP, t)
+    p = ease_out(prog(t, 0.0, 0.4))
+    out.append(_group(card, dy=(1 - p) * 60, opacity=p))
+    stage = bottom + 30
+    switch = item_switch(item, scene.duration)
+    fade = 1 - prog(t, switch - 0.25, 0.25)
     if item.get("stars") is not None:
-        sp = prog(t, 0.7, 0.9)
-        big = _t(W / 2, y + 150, _count(item["stars"], sp), 170, theme["ink"], bold=True, anchor="middle")
-        big += _t(W / 2, y + 228, "GitHub stars", 34, theme["muted"], anchor="middle")
-        out.append(_group(big, dy=(1 - ease_out(prog(t, 0.7, 0.4))) * 40, opacity=ease_out(prog(t, 0.7, 0.3))))
-        y += 275
+        big = _t(W / 2, stage + 150, _count(item["stars"], prog(t, 0.5, 0.8)), 170, theme["ink"], bold=True, anchor="middle")
+        big += _t(W / 2, stage + 228, "GitHub stars", 34, theme["muted"], anchor="middle")
+        enter = ease_out(prog(t, 0.5, 0.3))
+        out.append(_group(big, dy=(1 - enter) * 40, opacity=enter * fade))
     elif item.get("takeaway"):
-        block, height = _takeaway(item["takeaway"], theme, y, t)
-        out.append(block)
-        y += height
-    pts, y = _points(item.get("points", []), theme, y, t, 1.3, 0.55)
+        out.append(_takeaway(item["takeaway"], theme, stage, t, fade))
+    points = item.get("points", [])
+    pts, y = _points(points, theme, stage, t, switch, 0.35)
     out.append(pts)
     if item.get("command"):
-        term, y = _terminal(item["command"], y + 6, t, 1.3 + 0.55 * len(item.get("points", [])) + 0.2)
+        term, y = _terminal(item["command"], y + 6, t, switch + 0.35 * len(points) + 0.1)
         out.append(term)
     return "".join(out)
 
 
 def intro_scene(scene: Scene, t: float, theme: dict) -> str:
+    """The hook: the title is readable on the very first frame, for viewers with the sound off."""
     data = scene.data
     out = []
-    chip = _rect(W / 2 - 150, 330, 300, 100, 26, "#ffffff", stroke=theme["line"], shadow=True)
-    chip += _t(W / 2 - 100, 398, "AI", 44, BLUE, bold=True, anchor="middle")
-    chip += f'<circle cx="{W / 2 - 38}" cy="380" r="5" fill="{BLUE}"/><circle cx="{W / 2 - 14}" cy="380" r="5" fill="{BLUE}" opacity="0.6"/>'
-    chip += f'<circle cx="{W / 2 + 10}" cy="380" r="5" fill="{BLUE}" opacity="0.3"/>' + _plane(W / 2 + 62, 358, 46, "#2aa3de")
-    out.append(_group(chip, dy=(1 - ease_out(prog(t, 0.0, 0.5))) * 30, opacity=ease_out(prog(t, 0.0, 0.4))))
+    top = CONTENT_TOP
+    chip = _rect(W / 2 - 150, top, 300, 100, 26, "#ffffff", stroke=theme["line"], shadow=True)
+    chip += _t(W / 2 - 100, top + 68, "AI", 44, BLUE, bold=True, anchor="middle")
+    chip += f'<circle cx="{W / 2 - 38}" cy="{top + 50}" r="5" fill="{BLUE}"/><circle cx="{W / 2 - 14}" cy="{top + 50}" r="5" fill="{BLUE}" opacity="0.6"/>'
+    chip += f'<circle cx="{W / 2 + 10}" cy="{top + 50}" r="5" fill="{BLUE}" opacity="0.3"/>' + _plane(W / 2 + 62, top + 28, 46, "#2aa3de")
+    out.append(chip)
     lines = data["title_lines"]
-    size = 104
-    while size > 60 and max(text_width(line, size, bold=True) for line in lines) > W - 120:
+    size = 112
+    while size > 60 and max(text_width(line, size, bold=True) for line in lines) > CW:
         size -= 4
-    y = 610
+    y = top + 280
     for i, line in enumerate(lines):
-        p = ease_out(prog(t, 0.25 + i * 0.28, 0.5))
+        p = ease_out(prog(t, -0.3 + i * 0.12, 0.4))  # already most of the way in at t = 0
         colour = BLUE if i == len(lines) - 1 and len(lines) > 1 else theme["ink"]
-        out.append(_group(_t(W / 2, y, line, size, colour, bold=True, anchor="middle"), dy=(1 - p) * 40, opacity=p))
+        out.append(_group(_t(W / 2, y, line, size, colour, bold=True, anchor="middle"), dy=(1 - p) * 30, opacity=p))
         y += size * 1.18
     n = data["count"]
     box, gap = 150, 22
     total = n * box + (n - 1) * gap
     x0 = (W - total) / 2
-    by = max(y + 60, 980)
+    by = max(y + 40, 1010)
     for i in range(n):
-        p = pop(prog(t, 1.0 + i * 0.22, 0.5))
+        p = pop(prog(t, 0.25 + i * 0.12, 0.4))
         x = x0 + i * (box + gap)
         sq = _rect(x, by, box, box, 28, "#16171c", shadow=True) + _t(x + box / 2, by + 106, str(i + 1), 84, "#ffffff", bold=True, anchor="middle")
         out.append(_group(sq, scale=max(p, 0.001), opacity=min(p * 2, 1), cx=x + box / 2, cy=by + box / 2))
     if data.get("sub"):
-        out.append(_t(W / 2, by + box + 90, data["sub"], 30, theme["muted"], anchor="middle", mono=True))
+        out.append(_t(W / 2, by + box + 80, data["sub"], 30, theme["muted"], anchor="middle", mono=True))
     return "".join(out)
 
 
 def outro_scene(scene: Scene, t: float, theme: dict) -> str:
     data = scene.data
     out = []
-    p = ease_out(prog(t, 0.05, 0.5))
-    out.append(_group(_t(W / 2, 470, data["cta_title"], 96, theme["ink"], bold=True, anchor="middle"), dy=(1 - p) * 40, opacity=p))
-    p = ease_out(prog(t, 0.35, 0.5))
-    out.append(_group(_t(W / 2, 560, data["cta_sub"], 38, theme["muted"], anchor="middle"), dy=(1 - p) * 30, opacity=p))
-    # follow pill
-    p = pop(prog(t, 0.6, 0.55))
-    pill = _rect(W / 2 - 330, 640, 660, 120, 60, BLUE, shadow=True) + _t(W / 2, 718, data["handle"], 52, "#ffffff", bold=True, anchor="middle")
-    out.append(_group(pill, scale=max(p, 0.001), opacity=min(p * 2, 1), cx=W / 2, cy=700))
-    # recap rows
-    y = 860
-    for i, name in enumerate(data["recap"]):
-        rp = ease_out(prog(t, 1.1 + i * 0.3, 0.45))
-        row = _rect(120, y, 840, 92, 22, theme["card"], stroke=theme["line"], shadow=True)
-        row += f'<circle cx="{120 + 52}" cy="{y + 46}" r="22" fill="{GREEN}"/>' + _check(120 + 42, y + 48, 20, "#ffffff")
-        row += _t(120 + 100, y + 58, name, 34, theme["ink"], mono=True)
+    size = 92
+    while size > 52 and text_width(data["cta_title"], size, bold=True) > CW:
+        size -= 4
+    p = ease_out(prog(t, 0.0, 0.35))
+    out.append(_group(_t(W / 2, CONTENT_TOP + 110, data["cta_title"], size, theme["ink"], bold=True, anchor="middle"), dy=(1 - p) * 40, opacity=p))
+    p = ease_out(prog(t, 0.15, 0.35))
+    out.append(_group(_t(W / 2, CONTENT_TOP + 190, data["cta_sub"], 38, theme["muted"], anchor="middle"), dy=(1 - p) * 30, opacity=p))
+    p = pop(prog(t, 0.3, 0.45))
+    pill_y = CONTENT_TOP + 250
+    pill = _rect(W / 2 - 330, pill_y, 660, 120, 60, BLUE, shadow=True) + _t(W / 2, pill_y + 78, data["handle"], 52, "#ffffff", bold=True, anchor="middle")
+    out.append(_group(pill, scale=max(p, 0.001), opacity=min(p * 2, 1), cx=W / 2, cy=pill_y + 60))
+    names = data["recap"]
+    y = pill_y + 180
+    step = min(112, (CONTENT_BOTTOM - y) / max(len(names), 1))
+    h = step - 20
+    for i, name in enumerate(names):
+        rp = ease_out(prog(t, 0.5 + i * 0.15, 0.35))
+        row = _rect(MARGIN + 20, y, CW - 40, h, 22, theme["card"], stroke=theme["line"], shadow=True)
+        row += f'<circle cx="{MARGIN + 72}" cy="{y + h / 2}" r="{min(22, h / 2 - 8):.1f}" fill="{GREEN}"/>' + _check(MARGIN + 62, y + h / 2 + 2, 18, "#ffffff")
+        row += _t(MARGIN + 120, y + h / 2 + 12, name, 34 if h >= 90 else 28, theme["ink"], mono=True)
         out.append(_group(row, dy=(1 - rp) * 40, opacity=rp))
-        y += 112
+        y += step
     return "".join(out)
 
 
@@ -420,7 +452,7 @@ def frame_svg(scene: Scene, t: float, labels: list[str], item_index: int | None,
         elif i < item_index:
             d = 1.0
         elif i == item_index:
-            d = prog(t, 0.45, 0.45)
+            d = prog(t, 0.25, 0.4)
         else:
             d = 0.0
         done.append(d)
