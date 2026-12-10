@@ -235,5 +235,56 @@
         "Visual Studio"
       ]
     }
+  },
+  {
+    "date": "2026-12-10",
+    "slot": "mid",
+    "pillar": "workflows",
+    "headline": "Bound Your LangGraph Agent Loops Before They Burn Tokens",
+    "urls": [
+      "https://dev.to/deepak_bagada_f7dd47d64ee/langgraph-vs-crewai-vs-autogen-2026-latency-cost-25ke"
+    ],
+    "status": "published",
+    "notes": [
+      "Typed router returns intent, confidence (0 to 1) and a reason capped at 160 characters.",
+      "Route to escalate when step_count reaches MAX_STEPS (5) or confidence drops below 0.80.",
+      "Article claims a Valkey checkpointer resumes interrupted tool calls without re-running finished LLM nodes."
+    ],
+    "try_it": "Add a step_count field to your agent state and a conditional edge that escalates when it hits a cap.",
+    "card": {
+      "title": "Bounded LangGraph Agent Loops",
+      "subtitle": "Typed state, a confidence router and a hard step cap",
+      "points": [
+        {
+          "head": "Type the state",
+          "body": "Use a TypedDict with step_count, intent, confidence and draft_reply.",
+          "icon": "data_object"
+        },
+        {
+          "head": "Force structured routing",
+          "body": "A Pydantic RouteDecision gives intent, confidence and a short reason.",
+          "icon": "rule"
+        },
+        {
+          "head": "Cap the loop",
+          "body": "Each node adds 1 to step_count. At MAX_STEPS = 5, go to escalate.",
+          "icon": "speed"
+        },
+        {
+          "head": "Escalate on low confidence",
+          "body": "If confidence is under 0.80, hand off to a human instead of retrying.",
+          "icon": "alt_route"
+        }
+      ],
+      "code": [
+        "MAX_STEPS = 5",
+        "if state[\"step_count\"] >= MAX_STEPS:",
+        "    return \"escalate\""
+      ],
+      "highlight": [
+        "Bounded",
+        "LangGraph"
+      ]
+    }
   }
 ]
