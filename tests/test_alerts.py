@@ -35,7 +35,27 @@ class NotifyFailureTests(unittest.TestCase):
         self.assertLess(len(text), 200 + MAX_REASON_CHARS * 2)
 
     def test_a_failing_alert_is_swallowed(self):
-        notify_failure(FakeTelegram(fail=True), "42", "10:00 AM", "Pillar", "reason")  # must not raise
+        self.assertFalse(notify_failure(FakeTelegram(fail=True), "42", "10:00 AM", "Pillar", "reason"))  # must not raise
+
+    def test_it_reports_whether_the_alert_was_sent(self):
+        self.assertTrue(notify_failure(FakeTelegram(), "42", "10:00 AM", "Pillar", "reason"))
+
+    def test_credentials_are_blanked_before_the_reason_is_cut(self):  # M3
+        tg = FakeTelegram()
+        key = "plain-anthropic-key-" + "z" * 40
+        token = "123456789:" + "A" * 35
+        reason = "x" * (MAX_REASON_CHARS - 10) + key  # the cut falls inside the key
+        notify_failure(tg, "42", "10:00 AM", "Pillar", f"url /bot{token}/getUpdates {reason}", secrets=[key, "42"])
+        text = tg.sent[0][1]
+        self.assertNotIn(token, text)
+        self.assertNotIn("plain-anthropic", text)
+        self.assertNotIn("A" * 20, text)
+
+    def test_the_outcome_line_says_whether_anything_was_published(self):
+        tg = FakeTelegram()
+        notify_failure(tg, "42", "10:00 AM", "Pillar", "disk full", "The post WAS published; a later step failed.")
+        self.assertIn("The post WAS published", tg.sent[0][1])
+        self.assertNotIn("Nothing was published", tg.sent[0][1])
 
 
 if __name__ == "__main__":

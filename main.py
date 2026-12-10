@@ -5,8 +5,10 @@ import argparse
 import html
 import logging
 import os
+import signal
 import sys
 import time
+import traceback
 from datetime import datetime, timezone
 
 import anthropic
@@ -26,6 +28,7 @@ from autopost.drafter import Draft, DraftError, draft_post, with_image, with_not
 from autopost.pillars import PILLARS, SLOT_LABEL, SLOTS, Pillar, pillar_for, slot_for, to_ist
 from autopost.poll import PollDraft, draft_poll
 from autopost.publisher import PublishError, Telegram
+from autopost.redact import redact, secret_values
 from autopost.selection import prepare as prepare_sources
 from autopost.research import gather_sources
 
@@ -480,23 +483,83 @@ def run() -> int:
     )
 
     tracker: ledger.Tracker | None = None
+    secrets = _secret_values(config)
     try:
         if not dry_run:  # a dry run publishes nothing, so it never touches the ledger
             tracker = _open_slot(config, now, slot, pillar, force)
             if tracker is None:
                 return 0
         return _execute(config, dry_run, now, slot, pillar, tracker)
+    except (KeyboardInterrupt, RunCancelled) as exc:
+        return _stop_cancelled(tracker, exc)
     except RunFailed as exc:
-        reason = str(exc)
+        reason = redact(str(exc), secrets)
         log.error("%s", reason)
     except Exception as exc:  # anything unexpected must still alert the admin and fail the run
-        reason = f"{type(exc).__name__}: {exc}"
-        log.exception("Unexpected failure")
+        reason = redact(f"{type(exc).__name__}: {exc}", secrets)
+        # The traceback goes to the log redacted too: an exception message can quote anything.
+        log.error("Unexpected failure: %s\n%s", reason, redact("".join(traceback.format_exception(exc)), secrets).rstrip())
 
     outcome = _close_failed(tracker, reason)
     if not dry_run and config.telegram_bot_token and config.admin_chat_id:
-        notify_failure(Telegram(config.telegram_bot_token), config.admin_chat_id, SLOT_LABEL[slot], pillar.name, reason, outcome)
+        tg = Telegram(config.telegram_bot_token)
+        if notify_failure(tg, config.admin_chat_id, SLOT_LABEL[slot], pillar.name, reason, outcome, secrets=secrets):
+            _leave_alert_marker(reason)
     return 1
+
+
+class RunCancelled(BaseException):
+    """Raised by the SIGTERM handler. Like KeyboardInterrupt (SIGINT), it is not an Exception, so no handler meant for
+    ordinary errors swallows it and the run stops where it is."""
+
+
+def _raise_cancelled(signum, frame) -> None:
+    raise RunCancelled(f"signal {signum}")
+
+
+def _install_cancel_handlers() -> None:
+    """A cancelled GitHub run sends SIGINT, then SIGTERM 7.5 s later: both stop the run the same safe way.
+
+    SIGINT is set explicitly because Python leaves it ignored when the parent process started it ignored.
+    """
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    signal.signal(signal.SIGTERM, _raise_cancelled)
+
+
+def _stop_cancelled(tracker: ledger.Tracker | None, exc: BaseException) -> int:
+    """The run was cancelled (GitHub sends SIGINT, then SIGTERM). Stop here, publish nothing more, and record it.
+
+    A slot still before publishing becomes `failed` ("Run cancelled"); `publishing` and `published` stay as they are,
+    because the post may be (or is) in the channel, and so do `skipped` and `expired` (the admin's answer, or the
+    timeout, already settled the slot). No alert here: the workflow's last step reports the cancellation.
+    """
+    what = "SIGINT" if isinstance(exc, KeyboardInterrupt) else str(exc) or "SIGTERM"
+    if tracker is not None and tracker.status in (ledger.SKIPPED, ledger.EXPIRED):
+        log.warning("Run cancelled (%s) after the slot was %s. Nothing was published.", what, tracker.status)
+        return 130
+    outcome = _close_failed(tracker, f"Run cancelled ({what}) before it finished.")
+    log.warning("Run cancelled (%s). %s", what, outcome)
+    return 130
+
+
+def _secret_values(config: Config) -> list[str]:
+    """Exact credential values to blank out of anything this run reports."""
+    return secret_values([
+        config.telegram_bot_token, config.admin_chat_id, config.telegram_channel_id, config.anthropic_api_key,
+        *config.tavily_api_keys,
+    ])
+
+
+def _leave_alert_marker(reason: str) -> None:
+    """Tell the workflow's last step that this failure was already reported, so the admin gets one alert, not two."""
+    path = os.getenv("AUTOPOST_ALERT_MARKER", "").strip()
+    if not path:
+        return
+    try:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(reason[:300] + "\n")
+    except OSError as exc:  # then the last step alerts as well: a duplicate is better than silence
+        log.warning("Could not write the alert marker: %s", exc)
 
 
 def _close_failed(tracker: ledger.Tracker | None, reason: str) -> str:
@@ -517,4 +580,5 @@ if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
+    _install_cancel_handlers()
     sys.exit(run())

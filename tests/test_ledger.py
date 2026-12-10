@@ -6,6 +6,7 @@ from unittest import mock
 
 import main
 from autopost import ledger as L
+from autopost import statefiles as S
 from autopost.approval import Decision
 from autopost.config import Config
 from autopost.pillars import IST, PILLARS
@@ -416,6 +417,226 @@ class RunFlowTests(unittest.TestCase):
             main._execute(self.config, True, self.NOW, "pm", PILLARS["poll"])
         self.assertFalse(os.path.exists(self.ledger_path))
         self.assertEqual(FakeTelegram.all_sent(), [])
+
+
+class InterruptingTelegram(FakeTelegram):
+    """Raises the cancel signal's exception at the moment the poll would go to the channel."""
+
+    def send_poll(self, chat_id, question, options, reply_markup=None, **kwargs):
+        if chat_id == "@chan":
+            raise KeyboardInterrupt
+        return super().send_poll(chat_id, question, options, reply_markup, **kwargs)
+
+
+class CancelDuringSendTests(RunFlowTests.__base__):
+    """The critical case end to end, at fixed times: a run is cancelled inside the channel send, the save step merges
+    its ledger with GitHub's copy, and then the backup run, a later run and manual runs meet the same slot."""
+
+    NOW = RunFlowTests.NOW  # Sunday 19:05 IST
+    SID = RunFlowTests.SID
+    setUp = RunFlowTests.setUp
+    fake_review = RunFlowTests.fake_review
+
+    def open_and_run(self, now, force=False):
+        self.reviews = getattr(self, "reviews", 0)
+        tracker = main._open_slot(self.config, now, "pm", PILLARS["poll"], force)
+        if tracker is None:
+            return None
+        self.reviews += 1
+        try:
+            main._execute(self.config, False, now, "pm", PILLARS["poll"], tracker)
+        except KeyboardInterrupt as exc:  # what main.run() does with it
+            with self.assertLogs("autopost", level="WARNING"):
+                main._stop_cancelled(tracker, exc)
+        return tracker
+
+    def save_step(self, remote):
+        """The workflow's save step: GitHub's copy is the base, this run's records are merged in."""
+        merged = S.merge_ledger(remote, L.load(self.ledger_path))
+        L.save(self.ledger_path, merged)
+        return merged
+
+    def test_a_slot_cancelled_while_sending_is_never_offered_or_published_again(self):
+        with mock.patch.object(main, "Telegram", InterruptingTelegram):
+            tracker = self.open_and_run(self.NOW)
+        self.assertEqual(tracker.status, L.PUBLISHING)
+        self.assertEqual(FakeTelegram.to_channel(), [])
+        # GitHub's copy holds an older record of the slot (an earlier attempt that failed): publishing still wins.
+        merged = self.save_step([{**L.load(self.ledger_path)[0], "status": L.FAILED, "updated_at": "2026-12-13T19:59:00+05:30"}])
+        self.assertEqual(merged[0]["status"], L.PUBLISHING)
+        reviews_after_first = self.reviews
+
+        backup = datetime(2026, 12, 13, 14, 10, tzinfo=timezone.utc)  # the 19:40 IST backup cron, inside posting hours
+        self.assertIsNone(self.open_and_run(backup))
+        self.assertIsNone(self.open_and_run(datetime(2026, 12, 13, 15, 0, tzinfo=timezone.utc)))  # any later scheduled run
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "workflow_dispatch"}):
+            self.assertIsNone(self.open_and_run(backup))  # a manual run without extra_post
+        self.assertEqual(self.reviews, reviews_after_first)  # no new draft was offered for approval
+        self.assertEqual(FakeTelegram.to_channel(), [])  # and nothing was sent to the channel
+        notes = [item[2] for item in FakeTelegram.all_sent() if item[1] == "42"]
+        self.assertEqual(len(notes), 1)  # the admin is told once, not by every run
+        self.assertIn("stopped while publishing", notes[0])
+        self.assertIn("It was not posted again. Check the channel.", notes[0])
+        rec = L.load(self.ledger_path)[0]
+        self.assertEqual((rec["status"], rec["attempts"], rec.get("alerted")), (L.PUBLISHING, 1, True))
+
+        # Only a deliberate, approved extra post (extra_post ticked) can post in that slot, as its own record.
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "workflow_dispatch"}):
+            self.assertIsNotNone(self.open_and_run(backup, force=True))
+        self.assertEqual(self.reviews, reviews_after_first + 1)  # through the admin's approval, as always
+        records = L.load(self.ledger_path)
+        self.assertEqual([(r["slot_id"], r["status"]) for r in records],
+                         [(self.SID, L.PUBLISHING), (self.SID + "+2", L.PUBLISHED)])
+
+
+class CancellationTests(unittest.TestCase):
+    """A cancelled GitHub run (SIGINT -> KeyboardInterrupt, SIGTERM -> RunCancelled) through the whole of main.run()."""
+
+    def setUp(self):
+        FakeTelegram.instances = []
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.ledger_path = os.path.join(self.tmp.name, "ledger.json")
+        self.marker = os.path.join(self.tmp.name, "marker")
+        self.config = Config(
+            anthropic_api_key="k", tavily_api_keys=("t",), telegram_bot_token="bot", telegram_channel_id="@chan", model="m",
+            channel_handle="@chan", history_path=os.path.join(self.tmp.name, "history.json"), require_approval=True,
+            admin_chat_id="42", approval_timeout_min=60,
+        )
+        self.draft = PollDraft("Which agent framework do you use?", ("LangGraph", "CrewAI", "AutoGen", "None yet"))
+        self.interrupt = None
+        env = {
+            "LEDGER_PATH": self.ledger_path, "SUBSCRIBERS_PATH": os.path.join(self.tmp.name, "subscribers.csv"),
+            "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_RUN_ID": "555", "INSTAGRAM_KIT": "off", "SHARING_KIT": "off",
+            "FORCE_SLOT": "pm", "FORCE_PILLAR": "poll", "FORCE_EXTRA": "", "DRY_RUN": "", "AUTOPOST_ALERT_MARKER": self.marker,
+        }
+        for patcher in (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(main.sys, "argv", ["main.py"]),
+            mock.patch("dotenv.load_dotenv", lambda *a, **k: None),
+            mock.patch.object(main, "load_config", lambda dry_run: self.config),
+            mock.patch.object(main, "Telegram", FakeTelegram),
+            mock.patch.object(main.anthropic, "Anthropic", lambda **kw: object()),
+            mock.patch.object(main, "draft_poll", lambda *a, **kw: self.draft),
+            mock.patch.object(main, "review", self.fake_review),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def fake_review(self, tg, admin_chat_id, draft, regenerate, **kwargs):
+        self.status_during_review = L.load(self.ledger_path)[-1]["status"]
+        if self.interrupt:
+            raise self.interrupt
+        return Decision.APPROVED, draft
+
+    def run_main(self):
+        with self.assertLogs("autopost", level="WARNING") as logs, mock.patch("builtins.print"):
+            code = main.run()
+        return code, L.load(self.ledger_path)[-1], "\n".join(logs.output)
+
+    def assert_no_failure_alert(self):
+        to_admin = [item for item in FakeTelegram.all_sent() if item[1] == "42"]
+        self.assertFalse([item for item in to_admin if "failed" in item[2]], "the workflow's last step reports a cancel, not main.py")
+        self.assertFalse(os.path.exists(self.marker))
+
+    def test_a_cancel_during_the_approval_wait_publishes_nothing_and_records_it(self):
+        self.interrupt = KeyboardInterrupt()  # SIGINT
+        code, rec, logged = self.run_main()
+        self.assertEqual(self.status_during_review, L.AWAITING)
+        self.assertEqual(code, 130)
+        self.assertEqual(rec["status"], L.FAILED)
+        self.assertEqual(rec["reason"], "Run cancelled (SIGINT) before it finished.")
+        self.assertEqual(FakeTelegram.to_channel(), [])
+        self.assertIn("Run cancelled (SIGINT). Nothing was published.", logged)
+        self.assert_no_failure_alert()
+
+    def test_sigterm_takes_the_same_path(self):
+        self.interrupt = main.RunCancelled("signal 15")
+        code, rec, _ = self.run_main()
+        self.assertEqual((code, rec["status"]), (130, L.FAILED))
+        self.assertEqual(rec["reason"], "Run cancelled (signal 15) before it finished.")
+        self.assertEqual(FakeTelegram.to_channel(), [])
+        self.assert_no_failure_alert()
+
+    def test_a_cancel_while_sending_keeps_the_slot_publishing(self):
+        with mock.patch.object(main, "Telegram", InterruptingTelegram):
+            code, rec, logged = self.run_main()
+        self.assertEqual(code, 130)
+        self.assertEqual(rec["status"], L.PUBLISHING)  # never downgraded: the post may be in the channel
+        self.assertNotIn("reason", rec)
+        self.assertIn("may or may not be in the channel", logged)
+        self.assert_no_failure_alert()
+
+    def test_a_cancel_right_after_the_admin_skipped_keeps_the_slot_skipped(self):
+        def skip(tg, admin_chat_id, draft, regenerate, **kwargs):
+            return Decision.SKIPPED, draft
+
+        with mock.patch.object(main, "review", skip), \
+                mock.patch.object(main.history_mod, "save_history", side_effect=KeyboardInterrupt):
+            code, rec, logged = self.run_main()
+        self.assertEqual((code, rec["status"]), (130, L.SKIPPED))  # a backup run must not offer it again
+        self.assertNotIn("reason", rec)
+        self.assertIn("after the slot was skipped", logged)
+        self.assertEqual(FakeTelegram.to_channel(), [])
+        self.assert_no_failure_alert()
+
+    def interrupt_the_save_of(self, status):
+        """Raise the cancel signal's exception inside the ledger save that writes `status` (once)."""
+        real_save, hit = L.save, []
+
+        def save(path, records):
+            if not hit and any(r.get("status") == status for r in records):
+                hit.append(status)
+                with mock.patch.object(L.json, "dump", side_effect=KeyboardInterrupt):  # mid-write, after the temp file opened
+                    real_save(path, records)
+            real_save(path, records)
+
+        return mock.patch.object(L, "save", save)
+
+    def test_a_signal_while_saving_published_leaves_a_valid_publishing_ledger(self):
+        with self.interrupt_the_save_of(L.PUBLISHED):
+            code, rec, logged = self.run_main()
+        self.assertEqual(code, 130)
+        self.assertEqual(len(FakeTelegram.to_channel()), 1)  # the post is out
+        self.assertEqual(rec["status"], L.PUBLISHING)  # the file kept the last complete write: the safe, uncertain state
+        self.assertNotIn("reason", rec)  # never marked failed
+        self.assertEqual([n for n in os.listdir(self.tmp.name) if n.endswith(".tmp")], [])  # no half-written file left
+        verdict = L.decide(L.load(self.ledger_path), rec["slot_id"], trigger=L.MANUAL, now=datetime.now(timezone.utc))
+        self.assertEqual((verdict.run, verdict.uncertain), (False, True))  # so it is never offered again automatically
+
+    def test_a_signal_while_saving_publishing_stops_before_anything_is_sent(self):
+        with self.interrupt_the_save_of(L.PUBLISHING):
+            code, rec, _ = self.run_main()
+        self.assertEqual(code, 130)
+        self.assertEqual(FakeTelegram.to_channel(), [])  # the send comes only after the publishing record is saved
+        self.assertEqual(rec["status"], L.AWAITING)  # the last complete write; nothing went out, so a retry is correct
+        self.assert_no_failure_alert()
+
+    def test_the_cancel_handler_never_rewrites_a_settled_or_uncertain_slot(self):
+        for status in (L.PUBLISHED, L.PUBLISHING, L.SKIPPED, L.EXPIRED):
+            for signal_exc in (KeyboardInterrupt(), main.RunCancelled("signal 15")):
+                record = {"slot_id": SID, "status": status, "message_id": 5, "updated_at": "x"}
+                path = os.path.join(self.tmp.name, f"{status}.json")
+                tracker = L.Tracker(path, [record], record)
+                with self.assertLogs("autopost", level="WARNING"):
+                    self.assertEqual(main._stop_cancelled(tracker, signal_exc), 130)
+                self.assertEqual(record, {"slot_id": SID, "status": status, "message_id": 5, "updated_at": "x"})
+                self.assertFalse(os.path.exists(path))  # not even re-saved
+        for status in (L.STARTED, L.AWAITING, L.FAILED):
+            record = {"slot_id": SID, "status": status}
+            tracker = L.Tracker(os.path.join(self.tmp.name, "u.json"), [record], record)
+            with self.assertLogs("autopost", level="WARNING"):
+                main._stop_cancelled(tracker, KeyboardInterrupt())
+            self.assertEqual(record["status"], L.FAILED)
+
+    def test_a_cancel_after_publishing_keeps_the_slot_published(self):
+        with mock.patch.object(main, "_record", side_effect=KeyboardInterrupt):
+            code, rec, logged = self.run_main()
+        self.assertEqual(code, 130)
+        self.assertEqual((rec["status"], rec["message_id"]), (L.PUBLISHED, 31))
+        self.assertEqual(len(FakeTelegram.to_channel()), 1)  # the one post, and nothing more
+        self.assertIn("The post WAS published", logged)
+        self.assert_no_failure_alert()
 
 
 if __name__ == "__main__":

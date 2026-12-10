@@ -49,12 +49,14 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        id: checkout
         with:
           # The branch tip when the job starts, not the commit from when the run was queued: a run that waited
           # behind another one must read that run's saved ledger and history, or it could offer the slot again.
           ref: ${{ github.ref_name }}
 
       - name: Show what triggered this run
+        id: trigger
         env:
           EVENT: ${{ github.event_name }}
           CRON: ${{ github.event.schedule }}
@@ -67,16 +69,27 @@ jobs:
           echo "Started at: $(date -u '+%Y-%m-%d %H:%M UTC')"
 
       - uses: actions/setup-python@v5
+        id: python
         with:
           python-version: "3.11"
           cache: pip
 
+      # Each step's output is also copied to a file, so a failure alert can quote the useful lines. The program is
+      # started with `exec`, so it IS the step's process: a cancelled run's SIGINT/SIGTERM reach it directly (GitHub
+      # signals only that one process; with `python … | tee` it would reach bash and leave Python running).
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        id: install
+        shell: bash
+        run: |
+          exec > >(tee "$RUNNER_TEMP/install.log") 2>&1
+          exec pip install -r requirements.txt
 
       - name: Run tests
         id: tests
-        run: python -m unittest discover -v
+        shell: bash
+        run: |
+          exec > >(tee "$RUNNER_TEMP/tests.log") 2>&1
+          exec python -m unittest discover -v
 
       - name: Generate and publish post
         id: post
@@ -97,13 +110,26 @@ jobs:
           FORCE_SLOT: ${{ inputs.slot }}
           FORCE_PILLAR: ${{ inputs.pillar }}
           FORCE_EXTRA: ${{ inputs.extra_post }}
-        run: python main.py
+          # main.py writes this file after sending its own failure alert, so the last step does not repeat it.
+          AUTOPOST_ALERT_MARKER: ${{ runner.temp }}/autopost-alert-sent
+          PYTHONUNBUFFERED: "1"  # live log lines even though the output also goes to a file
+        shell: bash
+        # On a cancel, main.py stops at once, records the slot as failed ("Run cancelled") unless it is already
+        # publishing or published, and publishes nothing more.
+        run: |
+          exec > >(tee "$RUNNER_TEMP/post.log") 2>&1
+          exec python main.py
 
       - name: Save history, ledger and subscriber log
         id: save
         # Always: a failed or expired slot must leave its ledger record too.
         if: always()
+        # Normally about 10 s. The limit keeps a hanging fetch or push from using up the 5 minutes GitHub allows a
+        # cancelled run, so the alert step after it still gets to run.
+        timeout-minutes: 3
+        shell: bash
         run: |
+          exec > >(tee -a "$RUNNER_TEMP/save.log") 2>&1
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           saved=false
@@ -132,20 +158,32 @@ jobs:
             exit 1
           fi
 
-      - name: Tell the admin when the run failed outside the posting step
-        # The posting step sends its own alert; this covers setup, tests and saving, which were silent before.
-        if: failure() && (steps.post.outcome != 'failure' || steps.save.outcome == 'failure')
+      - name: Tell the admin when the run failed or was cancelled
+        # One alert per bad run. Covers Python setup, install, tests, posting, saving and cancellation; a posting-step
+        # failure that main.py already reported (marker file) is not repeated. Standard library only, so it works when
+        # installing the dependencies failed. It needs the checked-out code: when the checkout fails, or this step
+        # cannot run or cannot send, the Autopost watchdog workflow alerts instead.
+        if: failure() || cancelled()
+        timeout-minutes: 2
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}
-          DETAILS: "tests: ${{ steps.tests.outcome || 'not run' }}, post: ${{ steps.post.outcome || 'not run' }}, save: ${{ steps.save.outcome || 'not run' }}"
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          token=$(printf '%s' "$TELEGRAM_BOT_TOKEN" | tr -d '[:space:]')
-          chat=$(printf '%s' "$ADMIN_CHAT_ID" | tr -d '[:space:]')
-          if [ -n "$token" ] && [ -n "$chat" ]; then
-            curl -s --max-time 20 -o /dev/null \
-              --data-urlencode "chat_id=$chat" \
-              --data-urlencode "text=⚠️ The autopost run failed outside the posting step ($DETAILS). Open the run: $RUN_URL" \
-              "https://api.telegram.org/bot$token/sendMessage" || true
-          fi
+          # Only used to blank these values out of the alert text if any of them ever appears in a log line.
+          SECRET_ANTHROPIC: ${{ secrets.ANTHROPIC_API_KEY }}
+          SECRET_TAVILY: ${{ secrets.TAVILY_API_KEY }}
+          SECRET_TAVILY_2: ${{ secrets.TAVILY_API_KEY_2 }}
+          SECRET_CHANNEL: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          JOB_STATUS: ${{ job.status }}
+          RUN_EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          OUTCOME_CHECKOUT: ${{ steps.checkout.outcome }}
+          OUTCOME_TRIGGER: ${{ steps.trigger.outcome }}
+          OUTCOME_PYTHON: ${{ steps.python.outcome }}
+          OUTCOME_INSTALL: ${{ steps.install.outcome }}
+          OUTCOME_TESTS: ${{ steps.tests.outcome }}
+          OUTCOME_POST: ${{ steps.post.outcome }}
+          OUTCOME_SAVE: ${{ steps.save.outcome }}
+          ALERT_LOG_DIR: ${{ runner.temp }}
+          AUTOPOST_ALERT_MARKER: ${{ runner.temp }}/autopost-alert-sent
+        run: python3 -m autopost.runalert

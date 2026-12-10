@@ -84,5 +84,5 @@ flowchart LR
 | Images | `svgcard.py`, `card.py`, `icons.py`, `imageprompt.py` |
 | Delivery | `publisher.py`, `approval.py`, `notes_page.py`, `notespdf.py` |
 | Growth and earning | `growth.py`, `affiliates.py`, `instagram.py`, `sharing.py`, `starthere.py` |
-| Reliability | `ledger.py` (slot IDs, execution ledger), `statefiles.py` (merge before push), `alerts.py` |
+| Reliability | `ledger.py` (slot IDs, execution ledger), `statefiles.py` (merge before push), `alerts.py`, `runalert.py` (run failure alert; `autopost-watchdog.yml` backs it up), `redact.py` (blanks credentials in alerts) |
 | State | `history.json`, `ledger.json`, `subscribers.csv`, `affiliates.json` |

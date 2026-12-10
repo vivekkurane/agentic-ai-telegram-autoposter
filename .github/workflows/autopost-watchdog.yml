@@ -1,0 +1,35 @@
+name: Autopost watchdog
+
+# Runs after every Autopost run finishes. It alerts the admin only when that run ended badly WITHOUT its own alert
+# step succeeding: the checkout failed (the alert step needs the code), the runner was lost, the job timed out or was
+# killed, or the run failed before any step started. A queued run that a newer one replaced is not an alert.
+# It never posts, retries or re-runs anything. GitHub runs this file only from the default branch.
+on:
+  workflow_run:
+    workflows: [Autopost]
+    types: [completed]
+
+permissions:
+  actions: read  # to read the finished run's steps
+  contents: read
+
+jobs:
+  check:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.conclusion != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Alert if the run could not alert by itself
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: python3 -m autopost.runalert --watchdog

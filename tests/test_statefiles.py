@@ -151,9 +151,10 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("python -m autopost.statefiles FETCH_HEAD", save)
         self.assertNotIn("pull --rebase", self.text)
 
-    def test_failures_outside_the_posting_step_reach_the_admin(self):
-        self.assertIn("if: failure() && (steps.post.outcome != 'failure' || steps.save.outcome == 'failure')", self.text)
-        self.assertIn("-o /dev/null", self.text)  # the reply (and so nothing secret) is never printed
+    def test_failures_and_cancellations_reach_the_admin(self):
+        # Detailed checks of the alert step live in tests/test_runalert.py.
+        self.assertIn("- name: Tell the admin when the run failed or was cancelled\n        ", self.text)
+        self.assertIn("if: failure() || cancelled()", self.text)
 
     def test_the_checkout_reads_the_branch_tip_when_the_job_starts(self):
         # Without a ref, actions/checkout uses the commit from when the run was queued. A run that waited behind

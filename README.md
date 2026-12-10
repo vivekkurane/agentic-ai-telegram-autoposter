@@ -99,7 +99,18 @@ ID such as `2026-12-10-1000-IST`, and every real run writes one record for its s
   not posted again, and you are asked to check the channel.
 - **Saving.** `history.json`, `ledger.json` and `subscribers.csv` are saved even when a run fails, and merged
   entry by entry with the newest copy on GitHub before the push, so two writers never lose each other's lines.
-- **Alerts.** A failure outside the posting step (install, tests, saving) also sends a Telegram message.
+- **Alerts.** Every failed or cancelled run sends one Telegram message to the admin: the failed step, the
+  useful error lines (failing test names, the pip error), whether anything was published, and the run link.
+  The last workflow step sends it (`autopost/runalert.py`, standard library only, so it works when installing
+  the dependencies failed). A posting-step failure that `main.py` already reported is not sent twice (marker
+  file). Credentials are blanked out of every alert, `main.py`'s own included (`autopost/redact.py`).
+  The **Autopost watchdog** workflow sends the alert instead when the run could not: the checkout failed (the
+  alert step needs the code), the runner was lost, the job timed out, the alert could not be sent, or the run
+  failed before any step started. It works only from the default branch. Nothing is retried or re-posted by an
+  alert.
+- **Cancelling a run** stops `main.py` at once (it is started with `exec`, so GitHub's stop signal reaches it). A
+  slot not yet publishing is recorded as `failed` ("Run cancelled"); a slot already `publishing` or `published`
+  keeps that status, and nothing more is sent to the channel.
 - Each published post's `message_id` is saved in `history.json` (its link is `t.me/<channel>/<message_id>`).
 
 ```powershell
