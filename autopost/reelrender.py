@@ -308,6 +308,22 @@ def _terminal(command: str, y: float, t: float, t0: float) -> str:
     return _group(body, dy=(1 - p) * 50, opacity=p), y + h
 
 
+def _takeaway(text: str, theme: dict, y: float, t: float) -> tuple[str, float]:
+    """The idea to remember as big on-screen text (used when there is no star count). Returns (svg, height)."""
+    size = 96
+    lines = wrap(text, size, W - 160, bold=True)
+    while len(lines) > 3 and size > 60:
+        size -= 6
+        lines = wrap(text, size, W - 160, bold=True)
+    lines = lines[:3]
+    inner = _t(W / 2, y + 36, "THE TAKEAWAY", 28, BLUE, bold=True, anchor="middle", extra='letter-spacing="4"')
+    for i, line in enumerate(lines):
+        inner += _t(W / 2, y + 36 + 40 + size * (i + 0.85) * 1.1, line, size, theme["ink"], bold=True, anchor="middle")
+    p = ease_out(prog(t, 0.7, 0.5))
+    height = 36 + 40 + size * 1.1 * len(lines) + 60
+    return _group(inner, dy=(1 - p) * 40, opacity=p), height
+
+
 def item_scene(scene: Scene, t: float, theme: dict) -> str:
     item = scene.data
     out = []
@@ -321,6 +337,10 @@ def item_scene(scene: Scene, t: float, theme: dict) -> str:
         big += _t(W / 2, y + 228, "GitHub stars", 34, theme["muted"], anchor="middle")
         out.append(_group(big, dy=(1 - ease_out(prog(t, 0.7, 0.4))) * 40, opacity=ease_out(prog(t, 0.7, 0.3))))
         y += 275
+    elif item.get("takeaway"):
+        block, height = _takeaway(item["takeaway"], theme, y, t)
+        out.append(block)
+        y += height
     pts, y = _points(item.get("points", []), theme, y, t, 1.3, 0.55)
     out.append(pts)
     if item.get("command"):

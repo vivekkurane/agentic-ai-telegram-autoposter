@@ -41,6 +41,7 @@ Reply with ONLY a JSON object:
       "index": the FACT number this item is about,
       "name": "short name as it is written (at most 26 characters)",
       "description": "one line on what it is, at most 90 characters",
+      "takeaway": "the one idea to remember, shown big on screen: a punchy phrase of at most 34 characters, e.g. \\"Cap loops at 5 steps\\"",
       "points": ["one or two short points a builder cares about, each at most 48 characters"],
       "narration": "spoken, 18 to 28 words: start with the ordinal ('One.', 'Two.', ...) and the name, then what it does and why it is useful"
     }}
@@ -58,9 +59,16 @@ Rules:
 - Plain, concrete, energetic. No hype words (revolutionary, game-changing, insane)."""
 
 
-def entries_from_history(history: list[dict], count: int = 3, pillars=PILLAR_KEYS) -> list[dict]:
-    """The newest published posts that carry enough facts for a reel, one per link, newest first."""
-    chosen: list[dict] = []
+def _is_tool(entry: dict) -> bool:
+    """A repo or tool post: it has a repository card, often stars and a command, which make the best reels."""
+    return entry.get("pillar") == "repos" or _github_repo(entry["urls"][0]) is not None
+
+
+def entries_from_history(history: list[dict], count: int = 3, pillars=PILLAR_KEYS, max_articles: int = 1) -> list[dict]:
+    """Recent published posts with enough facts for a reel: tools first (newest first), then at most `max_articles`
+    articles. When there are fewer than two tools the articles fill the reel instead, so there is still something to make."""
+    tools: list[dict] = []
+    articles: list[dict] = []
     seen: set[str] = set()
     for entry in reversed(history):
         if entry.get("status") != "published" or entry.get("pillar") not in pillars:
@@ -72,10 +80,11 @@ def entries_from_history(history: list[dict], count: int = 3, pillars=PILLAR_KEY
         if key in seen:
             continue
         seen.add(key)
-        chosen.append(entry)
-        if len(chosen) == count:
-            break
-    return chosen
+        (tools if _is_tool(entry) else articles).append(entry)
+    chosen = tools[:count]
+    room = count - len(chosen)
+    allowed = max_articles if len(tools) >= 2 else count
+    return chosen + articles[: min(room, allowed)]
 
 
 def fetch_repo_facts(url: str, get=requests.get) -> dict:
@@ -179,6 +188,11 @@ def check(data: dict, count: int, facts: str) -> list[str]:
             issues.append(f"item {position}: name must be at most 26 characters")
         if not isinstance(desc, str) or not 10 <= len(desc) <= 100:
             issues.append(f"item {position}: description must be 10 to 100 characters")
+        takeaway = item.get("takeaway")
+        if not isinstance(takeaway, str) or not 4 <= len(takeaway) <= 40:
+            issues.append(f"item {position}: takeaway must be 4 to 40 characters")
+        else:
+            numbers_ok(f"item {position} takeaway", takeaway)
         if not isinstance(points, list) or not 1 <= len(points) <= 2 or not all(isinstance(p, str) and 0 < len(p) <= 52 for p in points):
             issues.append(f"item {position}: points must be 1 or 2 strings of at most 52 characters")
         if not isinstance(narration, str) or not 12 <= _words(narration) <= 32:
@@ -212,6 +226,7 @@ def assemble(data: dict, gathered: list[dict], handle: str) -> dict:
             "owner": repo.get("owner") or _domain(entry["urls"][0]),
             "label": "Public" if github else "Article",
             "description": item["description"],
+            "takeaway": item["takeaway"],
             "stars": repo.get("stars"),
             "language": repo.get("language") or "",
             "license": repo.get("license") or "",

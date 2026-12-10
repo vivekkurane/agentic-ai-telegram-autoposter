@@ -24,7 +24,7 @@ def script(count=3, **override):
         "title_lines": [f"{count} AI tools", "worth trying"],
         "intro": "Three tools every AI builder should try this week.",
         "items": [
-            {"index": i, "name": f"Tool {i}", "description": f"Tool number {i} does something useful for you", "points": ["Short point here"],
+            {"index": i, "name": f"Tool {i}", "description": f"Tool number {i} does something useful for you", "takeaway": "Remember this one idea", "points": ["Short point here"],
              "narration": "One. Tool. It does a useful thing for builders and it keeps your machine safe while you work today."}
             for i in range(1, count + 1)
         ],
@@ -52,7 +52,28 @@ def gh(status=200, **fields):
 class EntryTests(unittest.TestCase):
     def test_newest_published_posts_with_facts_are_chosen(self):
         chosen = S.entries_from_history(HISTORY, 3)
-        self.assertEqual([e["headline"] for e in chosen], ["Evaluate agentic RAG", "AgenticOS", "LLM Sandbox: Run AI Code Safely"])
+        self.assertEqual([e["headline"] for e in chosen], ["AgenticOS", "LLM Sandbox: Run AI Code Safely", "Evaluate agentic RAG"])
+
+    def test_tools_come_first_and_at_most_one_article_is_added(self):
+        def post(name, pillar, url):
+            return {"pillar": pillar, "headline": name, "urls": [url], "status": "published", "notes": ["n"]}
+
+        history = [
+            post("Tool A", "repos", "https://github.com/a/a"), post("Tool B", "repos", "https://github.com/b/b"),
+            post("Article 1", "workflows", "https://x.com/1"), post("Article 2", "research", "https://x.com/2"),
+        ]
+        names = [e["headline"] for e in S.entries_from_history(history, 4)]
+        self.assertEqual(names, ["Tool B", "Tool A", "Article 2"])  # newest tools first, then a single article
+        tools_only = history[:2] + [post("Tool C", "repos", "https://github.com/c/c")]
+        self.assertEqual(len(S.entries_from_history(tools_only + history[2:], 3)), 3)
+        self.assertNotIn("Article 2", [e["headline"] for e in S.entries_from_history(tools_only + history[2:], 3)])
+
+    def test_with_fewer_than_two_tools_articles_fill_the_reel(self):
+        def post(name, pillar, url):
+            return {"pillar": pillar, "headline": name, "urls": [url], "status": "published", "notes": ["n"]}
+
+        history = [post("Article 1", "workflows", "https://x.com/1"), post("Article 2", "research", "https://x.com/2"), post("Tool", "repos", "https://github.com/a/a")]
+        self.assertEqual(len(S.entries_from_history(history, 3)), 3)
 
     def test_study_notes_skipped_posts_and_posts_without_facts_are_left_out(self):
         headlines = [e["headline"] for e in S.entries_from_history(HISTORY, 10)]
@@ -97,6 +118,14 @@ class CheckTests(unittest.TestCase):
         issues = " ".join(S.check(long, 3, self.facts))
         self.assertIn("name", issues)
         self.assertIn("exactly once", issues)
+
+    def test_a_missing_or_numeric_takeaway_is_reported(self):
+        missing = script()
+        del missing["items"][0]["takeaway"]
+        self.assertTrue(any("takeaway" in i for i in S.check(missing, 3, self.facts)))
+        invented = script()
+        invented["items"][0]["takeaway"] = "Saves 87 percent of time"
+        self.assertTrue(any("87" in i for i in S.check(invented, 3, self.facts)))
 
     def test_the_title_must_fit(self):
         self.assertTrue(S.check(script(title_lines=["this title line is far too long"]), 3, self.facts))
@@ -189,6 +218,17 @@ class RenderTests(unittest.TestCase):
         item = dict(self.item, stars=None, command=None, license="", language="")
         scene = R.Scene("item", 0, 6, [], item)
         self.assertIn("llm-sandbox", R.frame_svg(scene, 3.0, ["a"], 0, []))
+
+    def test_the_takeaway_fills_the_space_when_there_are_no_stars(self):
+        item = dict(self.item, stars=None, command=None, takeaway="Cap loops at 5 steps")
+        scene = R.Scene("item", 0, 6, [], item)
+        svg = R.frame_svg(scene, 3.0, ["a"], 0, [])
+        self.assertIn("Cap loops at 5 steps", svg)
+        self.assertIn("THE TAKEAWAY", svg)
+        with_stars = R.frame_svg(R.Scene("item", 0, 6, [], dict(self.item, takeaway="Cap loops at 5 steps")), 3.0, ["a"], 0, [])
+        self.assertNotIn("THE TAKEAWAY", with_stars)
+        long = dict(item, takeaway="word " * 12)
+        self.assertIn("THE TAKEAWAY", R.frame_svg(R.Scene("item", 0, 6, [], long), 3.0, ["a"], 0, []))
 
     def test_captions_grey_out_words_not_yet_spoken(self):
         words = [Word("Run", 0.0, 0.2), Word("code", 0.3, 0.5), Word("safely.", 0.6, 1.0)]
