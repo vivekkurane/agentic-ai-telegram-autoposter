@@ -11,8 +11,8 @@ from dataclasses import dataclass
 
 log = logging.getLogger(__name__)
 
-DEFAULT_VOICE = "en-US-AndrewMultilingualNeural"
-DEFAULT_RATE = "+8%"
+DEFAULT_VOICE = "en-US-AvaMultilingualNeural"  # chosen by ear from samples; expressive, less robotic
+DEFAULT_RATE = "+0%"  # natural speed: a sped-up voice sounds synthetic
 RETRIES = 3
 
 

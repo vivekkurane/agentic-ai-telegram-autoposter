@@ -145,7 +145,8 @@ and a typed terminal command, and a "send this / follow" ending.
 - Claude writes the script from the posts' saved facts. Code checks it (lengths, no number that is not in the
   facts) and supplies the exact bits itself: repository names, star counts, language, license (from the GitHub API)
   and the command shown on screen, so the video cannot invent a statistic. One retry lists any problems.
-- The voice is a free Microsoft neural voice (edge-tts). Set `REEL_VOICE` to another one, e.g. `en-US-AriaNeural`.
+- The voice is a free Microsoft neural voice (edge-tts), `en-US-AvaMultilingualNeural` at natural speed. Set
+  `REEL_VOICE` to use another, e.g. `en-US-BrianMultilingualNeural` or `en-IN-NeerjaExpressiveNeural`.
 - A cover image is saved next to the video (`...-reel-cover.png`): the title, the items and the handle, kept in the
   middle so the profile grid's crop does not cut them. Pick it as the cover when you post.
 - The MP4 is saved in `reels/` (git-ignored), sent to the admin chat with the cover, and the Instagram caption follows as a
