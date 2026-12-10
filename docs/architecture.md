@@ -10,13 +10,16 @@ flowchart TD
         C1["Cron 10:00 IST"] --> W
         C2["Cron 14:00 IST"] --> W
         C3["Cron 19:00 IST"] --> W
+        BK["Backup crons<br/>40 min after each slot"] --> W
         M["Manual: Run workflow"] --> W
         W["autopost.yml<br/>concurrency: autopost, 90 min"]
     end
 
     W --> MAIN["main.py<br/>slot + weekday -> content pillar"]
-    MAIN --> GROW["Growth log<br/>subscribers.csv"]
-    MAIN --> KIND{"Pillar type"}
+    MAIN --> GATE{"Ledger (ledger.json):<br/>slot ID already handled,<br/>or a night-time cron?"}
+    GATE -->|"yes"| STOP["Post nothing<br/>(missed slots noted to admin)"]
+    GATE -->|"no"| GROW["Growth log<br/>subscribers.csv"]
+    GATE -->|"no"| KIND{"Pillar type"}
 
     KIND -->|"repos / workflows / research / roundup"| RES["Tavily research<br/>unseen URLs only, backup key"]
     KIND -->|"Sunday am, evening slots"| CHEAT["Cheat sheet, interview prep,<br/>study notes + PDF from saved lessons"]
@@ -50,7 +53,8 @@ flowchart TD
     PUB --> IG["Instagram kit to admin chat<br/>card file + caption"]
     PUB -->|"Sunday am"| SHARE["Sharing kit to admin chat<br/>LinkedIn / X / Reddit + wide card"]
 
-    HIST --> COMMIT["Commit history.json, subscribers.csv<br/>(rebase + retry push)"]
+    HIST --> COMMIT["Save history.json, ledger.json, subscribers.csv<br/>(always runs; merged entry by entry, then pushed)"]
+    STOP --> COMMIT
     GROW --> COMMIT
 ```
 
@@ -66,7 +70,7 @@ flowchart LR
     TG --> CH["Channel subscribers"]
     TG --> ADM["Admin chat<br/>previews, kits, alerts"]
     ADM -.->|"manual posting"| SOC["Instagram, LinkedIn, X, Reddit"]
-    BOT -->|"commit logs"| REPO["GitHub repo<br/>history.json, CSV logs"]
+    BOT -->|"commit logs"| REPO["GitHub repo<br/>history.json, ledger.json, CSV logs"]
 ```
 
 ## Modules
@@ -80,4 +84,5 @@ flowchart LR
 | Images | `svgcard.py`, `card.py`, `icons.py`, `imageprompt.py` |
 | Delivery | `publisher.py`, `approval.py`, `notes_page.py`, `notespdf.py` |
 | Growth and earning | `growth.py`, `affiliates.py`, `instagram.py`, `sharing.py`, `starthere.py` |
-| State | `history.json`, `subscribers.csv`, `affiliates.json` |
+| Reliability | `ledger.py` (slot IDs, execution ledger), `statefiles.py` (merge before push), `alerts.py` |
+| State | `history.json`, `ledger.json`, `subscribers.csv`, `affiliates.json` |

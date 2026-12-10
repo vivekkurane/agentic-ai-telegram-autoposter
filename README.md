@@ -78,6 +78,37 @@ Runner minutes: a quick tap costs a few minutes per post. If you never tap, each
 for the full timeout, which could exceed the free minutes of a *private* repo (public repos are free).
 Lower `APPROVAL_TIMEOUT_MIN` if that matters.
 
+## Reliability: slot IDs and the ledger
+
+GitHub often starts a scheduled run late, sometimes hours late, and sometimes not at all. So every slot has an
+ID such as `2026-12-10-1000-IST`, and every real run writes one record for its slot to `ledger.json`
+(committed with `history.json`): `started` → `awaiting_approval` → `publishing` → `published`, or `skipped`,
+`expired`, `failed`, `missed`. Dry runs never touch it.
+
+- **No double posts.** Before any work a run looks its slot up. A slot that is published, skipped or expired
+  is not posted again. For a deliberate second post tick **extra_post** in *Run workflow* (or `--force`).
+- **Approval timeout stays a skip.** An expired slot is never offered again by a scheduled run; only a run you
+  start by hand offers it again.
+- **Posting hours.** A *scheduled* run posts only between 09:30 and 23:30 IST. A cron that GitHub starts in the
+  night posts nothing. Runs you start by hand are not limited.
+- **Backup runs.** A second cron 40 minutes after each slot. If the slot is done it stops at once; if the first
+  run failed before anything was sent, it tries once more.
+- **Missed slots.** When a slot's window closes with no run, it is recorded as `missed` and you get one silent
+  note in the admin chat. To post it anyway the same day: *Run workflow* with that slot picked.
+- **Unclear sends.** If Telegram gave no answer while the post was being sent, the slot stays `publishing`, is
+  not posted again, and you are asked to check the channel.
+- **Saving.** `history.json`, `ledger.json` and `subscribers.csv` are saved even when a run fails, and merged
+  entry by entry with the newest copy on GitHub before the push, so two writers never lose each other's lines.
+- **Alerts.** A failure outside the posting step (install, tests, saving) also sends a Telegram message.
+- Each published post's `message_id` is saved in `history.json` (its link is `t.me/<channel>/<message_id>`).
+
+```powershell
+python main.py --ledger-report
+```
+
+prints the slots of the last 7 days with their status and how late each run started. `LEDGER_PATH` overrides
+the file location.
+
 ## Earning: affiliate links
 
 `affiliates.json` (empty by default) lists the programs you have joined. Add real links only from programs
@@ -232,7 +263,8 @@ It needs a few weeks of data. `SUBSCRIBERS_PATH` overrides the file location. Lo
    `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` (e.g. `@AgenticAIGenAI`), `ADMIN_CHAT_ID`.
    Optional **variables**: `REQUIRE_APPROVAL`, `APPROVAL_TIMEOUT_MIN`.
 5. Push the repo. The workflow runs daily at 10:00 AM, 2:00 PM and 7:00 PM IST (04:30, 08:30 and
-   13:30 UTC) and commits `history.json`.
+   13:30 UTC), with a backup run 40 minutes after each, and commits `history.json`, `ledger.json` and
+   `subscribers.csv`.
 6. Trigger it manually first: **Actions → Autopost → Run workflow** (defaults to a dry run).
 
 ## Run locally

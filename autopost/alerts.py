@@ -10,11 +10,13 @@ log = logging.getLogger(__name__)
 MAX_REASON_CHARS = 300
 
 
-def notify_failure(tg, admin_chat_id: str, slot_label: str, pillar_name: str, reason: str) -> None:
-    """Tell the admin a slot failed. Best effort: an alert problem must never mask the real failure."""
+def notify_failure(
+    tg, admin_chat_id: str, slot_label: str, pillar_name: str, reason: str, outcome: str = "Nothing was published."
+) -> None:
+    """Tell the admin a slot failed, and whether anything reached the channel. Best effort: an alert problem must never mask the real failure."""
     text = (
         f"⚠️ The {slot_label} IST post ({html.escape(pillar_name, quote=False)}) failed. "
-        "Nothing was published.\n\n"
+        f"{html.escape(outcome, quote=False)}\n\n"
         f"Reason: {html.escape(reason[:MAX_REASON_CHARS], quote=False)}"
     )
     try:

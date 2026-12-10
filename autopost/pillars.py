@@ -147,6 +147,10 @@ PILLARS: dict[str, Pillar] = {
 
 SLOTS = ("am", "mid", "pm")
 SLOT_LABEL = {"am": "10:00 AM", "mid": "2:00 PM", "pm": "7:00 PM"}  # IST, matches the workflow crons
+SLOT_TIME = {"am": (10, 0), "mid": (14, 0), "pm": (19, 0)}  # IST (hour, minute) each slot is meant to post at
+# Scheduled runs only post inside these hours (IST): a cron that GitHub starts in the night posts nothing.
+POSTING_START = (9, 30)
+POSTING_END = (23, 30)
 # A run belongs to the slot whose window its IST hour falls in, so a late cron still lands in its own slot:
 # before 12:00 = morning, 12:00-16:59 = midday, 17:00 onwards = evening.
 MID_START_HOUR_IST = 12

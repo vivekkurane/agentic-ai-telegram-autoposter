@@ -13,7 +13,7 @@ import anthropic
 
 from autopost import growth
 from autopost import history as history_mod
-from autopost import instagram, sharing, starthere
+from autopost import instagram, ledger, sharing, starthere
 from autopost.affiliates import DEFAULT_PATH as DEFAULT_AFFILIATES_PATH
 from autopost.affiliates import load_affiliates, with_affiliate
 from autopost.alerts import notify_failure
@@ -61,6 +61,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--reel-count", type=int, default=3, choices=[2, 3, 4, 5], help="With --reel: how many posts the reel covers (default 3).")
     parser.add_argument("--no-send", action="store_true", help="With --reel: only save the video, do not send it to the admin chat.")
     parser.add_argument("--growth-report", action="store_true", help="Print the subscriber growth report and exit.")
+    parser.add_argument("--force", action="store_true", help="Post even if this slot is already handled in the ledger (a deliberate extra post).")
+    parser.add_argument("--ledger-report", action="store_true", help="Print the slots of the last 7 days (status and delay) and exit.")
     return parser.parse_args()
 
 
@@ -73,7 +75,9 @@ def _optional_choice(cli_value: str | None, env_name: str, valid: set[str]) -> s
     return value
 
 
-def _record(history: list[dict], now: datetime, pillar: Pillar, slot: str, draft: Draft | PollDraft, status: str) -> None:
+def _record(
+    history: list[dict], now: datetime, pillar: Pillar, slot: str, draft: Draft | PollDraft, status: str, message_id: int | None = None
+) -> None:
     entry = {
         "date": to_ist(now).date().isoformat(),
         "slot": slot,
@@ -82,6 +86,9 @@ def _record(history: list[dict], now: datetime, pillar: Pillar, slot: str, draft
         "urls": draft.urls,
         "status": status,
     }
+    if message_id:
+        entry["message_id"] = message_id  # the post's place in the channel: t.me/<channel>/<message_id>
+
     # What the post taught, so the weekly cheat sheet and quiz can be built from it.
     if getattr(draft, "notes", ()):
         entry["notes"] = list(draft.notes)
@@ -108,7 +115,71 @@ def _resolve_pillar(pillar: Pillar, history: list[dict], now: datetime) -> Pilla
     return pillar
 
 
-def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pillar) -> int:
+def _tell_admin(config: Config, text: str, *, silent: bool = False) -> None:
+    """A note to the admin chat. Best effort: it never stops a run."""
+    if not (config.telegram_bot_token and config.admin_chat_id):
+        return
+    try:
+        Telegram(config.telegram_bot_token).send_message(config.admin_chat_id, text, silent=silent)
+    except PublishError as exc:
+        log.warning("Could not send a note to the admin: %s", exc)
+
+
+def _open_slot(config: Config, now: datetime, slot: str, pillar: Pillar, force: bool) -> ledger.Tracker | None:
+    """Look the slot up in the ledger before any work. Returns its tracker, or None when this run must not post."""
+    path = os.getenv("LEDGER_PATH", "").strip() or ledger.DEFAULT_PATH
+    records = ledger.load(path)
+    trigger = ledger.trigger_from_env()
+    sid = ledger.slot_id(to_ist(now).date(), slot)
+
+    missed = ledger.find_missed(records, now)
+    if missed:
+        ledger.save(path, records)
+        names = "\n".join("• " + html.escape(ledger.describe(record)) for record in missed)
+        log.warning("Missed slots: %s", ", ".join(record["slot_id"] for record in missed))
+        _tell_admin(config, f"⚠️ Missed, nothing was posted (no run started in time):\n{names}", silent=True)
+
+    verdict = ledger.decide(records, sid, trigger=trigger, now=now, force=force)
+    if not verdict.run:
+        log.info("%s Nothing to do.", verdict.reason)
+        record = ledger.find(records, sid)
+        if verdict.uncertain:
+            if record is not None and not record.get("alerted"):  # said once, not by every later run
+                record["alerted"] = True
+                ledger.save(path, records)
+                _tell_admin(
+                    config,
+                    f"⚠️ {html.escape(verdict.reason)} It was not posted again. Check the channel. "
+                    "To post it anyway, run the workflow by hand with extra_post ticked.",
+                )
+        elif trigger != ledger.SCHEDULE:
+            _tell_admin(
+                config,
+                f"ℹ️ {html.escape(verdict.reason)} Nothing was posted. For a deliberate extra post, run it again with "
+                "extra_post ticked (or --force).",
+            )
+        return None
+
+    record = ledger.begin(
+        records, sid, slot=slot, pillar=pillar.key, trigger=trigger, now=now,
+        run_id=os.getenv("GITHUB_RUN_ID", "").strip(), extra=force,
+    )
+    ledger.save(path, records)
+    log.info("Slot ID: %s | trigger: %s | attempt %s", record["slot_id"], trigger, record["attempts"])
+    return ledger.Tracker(path, records, record)
+
+
+def _review_label(slot: str, pillar: Pillar, tracker: ledger.Tracker | None, growth_note: str) -> str:
+    label = f"{SLOT_LABEL[slot]} IST, {pillar.name}"
+    if tracker is not None:
+        label += f" | slot {tracker.slot_id}"
+        delay = ledger.delay_minutes(tracker.record)
+        if delay is not None and delay >= 15:
+            label += f", started {delay} min late"
+    return label + (f" | {growth_note}" if growth_note else "")
+
+
+def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pillar, tracker: ledger.Tracker | None = None) -> int:
     history = history_mod.load_history(config.history_path)
     seen = history_mod.seen_urls(history)
 
@@ -198,30 +269,45 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
             def regenerate(rejected: list) -> Draft | PollDraft:
                 return make_draft([{"headline": d.headline, "urls": d.urls, "pillar": pillar.key} for d in rejected])
 
+            if tracker:
+                tracker.mark(ledger.AWAITING, pillar=pillar.key, headline=draft.headline)
             decision, draft = review(
                 tg,
                 config.admin_chat_id,
                 draft,
                 regenerate,
                 deadline=time.monotonic() + config.approval_timeout_min * 60,
-                label=f"{SLOT_LABEL[slot]} IST, {pillar.name}" + (f" | {growth_note}" if growth_note else ""),
+                label=_review_label(slot, pillar, tracker, growth_note),
                 timeout_min=config.approval_timeout_min,
             )
             if decision is Decision.EXPIRED:
                 log.warning("No response within %d min; nothing published.", config.approval_timeout_min)
+                if tracker:  # no answer means skip: an automatic run never offers this slot again
+                    tracker.mark(ledger.EXPIRED, headline=draft.headline)
                 return 0
             if decision is Decision.SKIPPED:
                 log.info("Skipped by admin: %s", draft.headline)
+                if tracker:
+                    tracker.mark(ledger.SKIPPED, headline=draft.headline)
                 _record(history, now, pillar, slot, draft, "skipped")
                 history_mod.save_history(config.history_path, history)
                 return 0
 
-        message_id = draft.send(tg, config.telegram_channel_id)
+        if tracker:  # saved before sending: if the run dies here, the next one knows the post may be out
+            tracker.mark(ledger.PUBLISHING, pillar=pillar.key, headline=draft.headline)
+        try:
+            message_id = draft.send(tg, config.telegram_channel_id)
+        except PublishError as exc:
+            if tracker and not getattr(exc, "uncertain", False):  # Telegram refused it, so nothing was posted
+                tracker.mark(ledger.FAILED, reason=str(exc)[:300])
+            raise
     except PublishError as exc:
         raise RunFailed(str(exc)) from exc
+    if tracker:
+        tracker.mark(ledger.PUBLISHED, message_id=message_id)
     log.info("Published message %s: %s", message_id, draft.headline)
 
-    _record(history, now, pillar, slot, draft, "published")
+    _record(history, now, pillar, slot, draft, "published", message_id)
     history_mod.save_history(config.history_path, history)
 
     if not _is_off(os.getenv("INSTAGRAM_KIT")) and config.admin_chat_id:
@@ -367,7 +453,11 @@ def run() -> int:
     if args.growth_report:
         print(growth.report(growth.load_samples(os.getenv("SUBSCRIBERS_PATH", "").strip() or growth.DEFAULT_PATH)))
         return 0
+    if args.ledger_report:
+        print(ledger.report(ledger.load(os.getenv("LEDGER_PATH", "").strip() or ledger.DEFAULT_PATH)))
+        return 0
     dry_run = args.dry_run or _truthy(os.getenv("DRY_RUN"))
+    force = args.force or _truthy(os.getenv("FORCE_EXTRA"))
     try:
         forced_pillar = _optional_choice(args.pillar, "FORCE_PILLAR", set(PILLARS))
         forced_slot = _optional_choice(args.slot, "FORCE_SLOT", set(SLOTS))
@@ -389,8 +479,13 @@ def run() -> int:
         slot, SLOT_LABEL[slot], pillar.key, pillar.name, config.model, dry_run, config.require_approval,
     )
 
+    tracker: ledger.Tracker | None = None
     try:
-        return _execute(config, dry_run, now, slot, pillar)
+        if not dry_run:  # a dry run publishes nothing, so it never touches the ledger
+            tracker = _open_slot(config, now, slot, pillar, force)
+            if tracker is None:
+                return 0
+        return _execute(config, dry_run, now, slot, pillar, tracker)
     except RunFailed as exc:
         reason = str(exc)
         log.error("%s", reason)
@@ -398,9 +493,23 @@ def run() -> int:
         reason = f"{type(exc).__name__}: {exc}"
         log.exception("Unexpected failure")
 
+    outcome = _close_failed(tracker, reason)
     if not dry_run and config.telegram_bot_token and config.admin_chat_id:
-        notify_failure(Telegram(config.telegram_bot_token), config.admin_chat_id, SLOT_LABEL[slot], pillar.name, reason)
+        notify_failure(Telegram(config.telegram_bot_token), config.admin_chat_id, SLOT_LABEL[slot], pillar.name, reason, outcome)
     return 1
+
+
+def _close_failed(tracker: ledger.Tracker | None, reason: str) -> str:
+    """Record the failure in the ledger and say, for the alert, whether anything reached the channel."""
+    nothing = "Nothing was published."
+    if tracker is None:
+        return nothing
+    if tracker.status == ledger.PUBLISHED:  # the post is out; only a later step (saving, the kits) failed
+        return "The post WAS published; a later step failed."
+    if tracker.status == ledger.PUBLISHING:  # the send got no clear answer: never post this slot again blindly
+        return "The post may or may not be in the channel. Check it before running this slot again."
+    tracker.mark(ledger.FAILED, reason=reason[:300])
+    return nothing
 
 
 if __name__ == "__main__":

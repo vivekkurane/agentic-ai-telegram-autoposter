@@ -1,0 +1,30 @@
+[
+  {
+    "slot_id": "2026-12-10-1000-IST",
+    "date": "2026-12-10",
+    "slot": "am",
+    "attempts": 1,
+    "pillar": "repos",
+    "status": "published",
+    "trigger": "schedule",
+    "run_id": "48471629082",
+    "started_at": "2026-12-10T09:53:49+05:30",
+    "updated_at": "2026-12-10T09:56:00+05:30",
+    "headline": "LM Local: Agentic Coding Assistant for Visual Studio",
+    "message_id": 31
+  },
+  {
+    "slot_id": "2026-12-10-1400-IST",
+    "date": "2026-12-10",
+    "slot": "mid",
+    "attempts": 1,
+    "pillar": "workflows",
+    "status": "published",
+    "trigger": "manual",
+    "run_id": "48495023521",
+    "started_at": "2026-12-10T12:52:03+05:30",
+    "updated_at": "2026-12-10T12:54:01+05:30",
+    "headline": "Bound Your LangGraph Agent Loops Before They Burn Tokens",
+    "message_id": 32
+  }
+]

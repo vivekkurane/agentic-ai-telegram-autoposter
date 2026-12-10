@@ -8,6 +8,11 @@ on:
     - cron: "30 8 * * *"
     # 7:00 PM IST = 13:30 UTC (evening slot)
     - cron: "30 13 * * *"
+    # Backup runs 40 minutes after each slot, because GitHub often starts a scheduled run late or not at all.
+    # The ledger makes them harmless: a slot that is already handled is not posted again.
+    - cron: "10 5 * * *"
+    - cron: "10 9 * * *"
+    - cron: "10 14 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -24,6 +29,10 @@ on:
         type: choice
         default: auto
         options: [auto, repos, workflows, research, roundup, cheatsheet, interview, studynotes, poll]
+      extra_post:
+        description: "Post even if this slot is already handled (a deliberate extra post)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -50,9 +59,11 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Run tests
+        id: tests
         run: python -m unittest discover -v
 
       - name: Generate and publish post
+        id: post
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
@@ -69,28 +80,56 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           FORCE_SLOT: ${{ inputs.slot }}
           FORCE_PILLAR: ${{ inputs.pillar }}
+          FORCE_EXTRA: ${{ inputs.extra_post }}
         run: python main.py
 
-      - name: Commit updated history
+      - name: Save history, ledger and subscriber log
+        id: save
+        # Always: a failed or expired slot must leave its ledger record too.
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for file in history.json subscribers.csv; do
-            if [ -f "$file" ]; then git add "$file"; fi
-          done
-          if git diff --cached --quiet; then
-            echo "No history changes to commit."
-          else
-            git commit -m "chore: update history and subscriber log [skip ci]"
-            # Other commits may have landed on main while this run waited for approval: rebase and retry.
-            pushed=false
-            for attempt in 1 2 3 4 5; do
-              if git pull --rebase -q && git push; then pushed=true; break; fi
-              echo "Push attempt $attempt failed; retrying"
-              sleep $((attempt * 3))
-            done
-            if [ "$pushed" != true ]; then
-              echo "::error::Could not push the history update"
-              exit 1
+          saved=false
+          for attempt in 1 2 3 4 5; do
+            # Take the newest copy on GitHub as the base and add this run's entries to it (no rebase conflicts).
+            if git fetch -q origin "$GITHUB_REF_NAME" && python -m autopost.statefiles FETCH_HEAD && git reset -q FETCH_HEAD; then
+              for file in history.json ledger.json subscribers.csv; do
+                if [ -f "$file" ]; then git add "$file"; fi
+              done
+              if git diff --cached --quiet; then
+                echo "Nothing new to save."
+                saved=true
+                break
+              fi
+              git commit -q -m "chore: update history, ledger and subscriber log [skip ci]"
+              if git push -q origin "HEAD:$GITHUB_REF_NAME"; then
+                saved=true
+                break
+              fi
             fi
+            echo "Save attempt $attempt failed; retrying"
+            sleep $((attempt * 3))
+          done
+          if [ "$saved" != true ]; then
+            echo "::error::Could not save the history, ledger and subscriber log"
+            exit 1
+          fi
+
+      - name: Tell the admin when the run failed outside the posting step
+        # The posting step sends its own alert; this covers setup, tests and saving, which were silent before.
+        if: failure() && (steps.post.outcome != 'failure' || steps.save.outcome == 'failure')
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}
+          DETAILS: "tests: ${{ steps.tests.outcome || 'not run' }}, post: ${{ steps.post.outcome || 'not run' }}, save: ${{ steps.save.outcome || 'not run' }}"
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          token=$(printf '%s' "$TELEGRAM_BOT_TOKEN" | tr -d '[:space:]')
+          chat=$(printf '%s' "$ADMIN_CHAT_ID" | tr -d '[:space:]')
+          if [ -n "$token" ] && [ -n "$chat" ]; then
+            curl -s --max-time 20 -o /dev/null \
+              --data-urlencode "chat_id=$chat" \
+              --data-urlencode "text=⚠️ The autopost run failed outside the posting step ($DETAILS). Open the run: $RUN_URL" \
+              "https://api.telegram.org/bot$token/sendMessage" || true
           fi

@@ -13,7 +13,8 @@ MAX_RATE_LIMIT_WAIT = 60
 
 
 class PublishError(RuntimeError):
-    pass
+    # True when the request got no answer (timeout, dropped connection): Telegram may or may not have acted on it.
+    uncertain = False
 
 
 class Telegram:
@@ -34,7 +35,9 @@ class Telegram:
                     resp = requests.post(url, json=payload, timeout=http_timeout)
             except requests.RequestException as exc:
                 # Never include the URL: it contains the bot token.
-                raise PublishError(f"Telegram {method} request failed: {type(exc).__name__}") from None
+                error = PublishError(f"Telegram {method} request failed: {type(exc).__name__}")
+                error.uncertain = True
+                raise error from None
             try:
                 data = resp.json()
             except ValueError:
@@ -52,11 +55,15 @@ class Telegram:
             raise PublishError(f"Telegram {method} error {data.get('error_code')}: {data.get('description')}")
         raise PublishError(f"Telegram {method} failed")
 
-    def send_message(self, chat_id: str, text: str, reply_markup: dict | None = None, *, preview: bool = True) -> int:
-        """Send an HTML message (preview=False hides the link preview card). Returns the new message id."""
+    def send_message(
+        self, chat_id: str, text: str, reply_markup: dict | None = None, *, preview: bool = True, silent: bool = False
+    ) -> int:
+        """Send an HTML message (preview=False hides the link preview card; silent=True makes no sound). Returns the new message id."""
         payload: dict = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
         if reply_markup:
             payload["reply_markup"] = reply_markup
+        if silent:
+            payload["disable_notification"] = True
         if not preview:
             payload["link_preview_options"] = {"is_disabled": True}
         result = self._call("sendMessage", payload)
