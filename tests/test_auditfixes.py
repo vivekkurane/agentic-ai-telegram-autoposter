@@ -6,6 +6,7 @@ H1: the suite never inherits the GitHub runner's variables, and no test can push
 M1: an error or a cancel after the claim push still ends our own claim and stubs the lesson page.
 M2: a byte-order mark in subscribers.csv no longer stops the save (only ledger.json is read strictly).
 M3: a hand-edited `prior` or `attempts` in a slot record does not crash the merge, and nothing in `prior` is lost.
+Linux dry run 48763765795: two marks of one attempt in the same second still merge as the later one (`rev`).
 """
 import json
 import os
@@ -296,6 +297,91 @@ class OddSlotFieldsM3(unittest.TestCase):
         self.assertEqual(rec["prior"][0], "hand note")
         self.assertEqual(rec["prior"][1]["run_id"], "1")
         self.assertEqual(L.attempt_problems(rec), [])
+
+
+# --- Linux dry run 48763765795: two marks of one attempt in the same second ---------------------------------------
+
+STAMP = "2026-12-14T14:11:07+05:30"
+
+
+class FrozenClock(datetime):
+    """The ledger's wall clock stopped at one second, as on a fast runner where a whole run can fit in one."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return datetime(2026, 12, 14, 8, 41, 7, tzinfo=timezone.utc)
+
+
+def view(status: str, rev=None, **fields) -> dict:
+    rec = slot(status=status, attempts=1, run_id="555", updated_at=STAMP, **fields)
+    if rev is not None:
+        rec["rev"] = rev
+    return rec
+
+
+class SameSecondMarks(unittest.TestCase):
+    def merge(self, a: dict, b: dict) -> dict:
+        return ledgerdoc.merge_slot(a, b)
+
+    def test_the_later_mark_wins_within_one_second_in_either_order(self):
+        publishing = view("publishing", rev=3)
+        failed = view("failed", rev=4, reason=claim_mod.NOT_CONFIRMED, checkpoint_unconfirmed=True)
+        for a, b in ((publishing, failed), (failed, publishing)):
+            merged = self.merge(a, b)
+            self.assertEqual((merged["status"], merged["reason"]), ("failed", claim_mod.NOT_CONFIRMED))
+
+    def test_records_without_rev_keep_the_old_rule(self):
+        # Written before `rev` existed: unchanged behaviour (same second, so the higher rank wins).
+        merged = self.merge(view("publishing"), view("failed", reason="x"))
+        self.assertEqual(merged["status"], "publishing")
+        merged = self.merge(view("publishing", rev=3), view("failed", reason="x"))  # only one side has it
+        self.assertEqual(merged["status"], "publishing")
+
+    def test_odd_rev_values_are_ignored(self):
+        for odd in (True, "9", -1, 2.5, None, [1]):
+            with self.subTest(odd=odd):
+                merged = self.merge(view("publishing", rev=odd), view("failed", rev=1, reason="x"))
+                self.assertEqual(merged["status"], "publishing")  # falls through to the old rule
+                self.assertIsNone(ledgerdoc.rev({"rev": odd}))
+
+    def test_resolved_and_send_started_still_come_first(self):
+        resolved = view("failed", rev=1, resolved_as="not_published", reason="Resolved by hand: not published")
+        self.assertEqual(self.merge(resolved, view("publishing", rev=9))["resolved_as"], "not_published")
+        sent = view("publishing", rev=2, send_started=STAMP)
+        self.assertEqual(self.merge(sent, view("failed", rev=9, reason="x"))["status"], "publishing")  # G43
+
+    def test_begin_and_mark_count_up_rev(self):
+        records: list = []
+        now = datetime(2026, 12, 14, 8, 40, tzinfo=timezone.utc)
+        rec = L.begin(records, SID, slot="pm", pillar="poll", trigger="schedule", now=now, run_id="1")
+        self.assertEqual(rec["rev"], 1)
+        L.mark(rec, L.AWAITING, now)
+        L.mark(rec, L.PUBLISHING, now)
+        self.assertEqual(rec["rev"], 3)
+        L.mark(rec, L.FAILED, now, reason="x")
+        rec = L.begin(records, SID, slot="pm", pillar="poll", trigger="schedule", now=now, run_id="2")
+        self.assertEqual((rec["rev"], rec["attempts"], rec["prior"][0]["rev"]), (1, 2, 4))  # a retry starts again at 1
+        odd = slot(status="started", attempts=1, run_id="3", rev="7")
+        L.mark(odd, L.AWAITING, now)
+        self.assertEqual(odd["rev"], 1)  # a hand-edited value is not trusted
+
+
+class SameSecondRealGit(unittest.TestCase):
+    """The two real-git scenarios that failed on the Linux runner, run with every ledger mark in one second."""
+
+    NAMES = [
+        "tests.test_checkpoint.CheckpointE1E3.test_e2_push_lands_every_verify_fetch_fails_then_e2a_save",
+        "tests.test_checkpoint.ClaimE7.test_e7b_every_fetch_fails_then_b_is_refused_then_e7b1_release_and_seq_2",
+        "tests.test_auditfixes.StopsAfterTheClaimPushM1",
+    ]
+
+    def test_the_unconfirmed_checkpoint_and_the_m1_release_land_within_one_second(self):
+        result = unittest.TestResult()
+        with mock.patch.object(L, "datetime", FrozenClock):
+            unittest.defaultTestLoader.loadTestsFromNames(self.NAMES).run(result)
+        problems = [f"{test.id()}: {text.strip().splitlines()[-1]}" for test, text in result.failures + result.errors]
+        self.assertEqual(problems, [])
+        self.assertEqual(result.testsRun, 5)
 
 
 if __name__ == "__main__":

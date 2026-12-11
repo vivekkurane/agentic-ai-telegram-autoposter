@@ -181,13 +181,15 @@ def begin(
             del record[key]
     record.update(
         pillar=pillar, status=STARTED, trigger=trigger, run_id=run_id, attempts=int(record.get("attempts") or 0) + 1,
-        started_at=_stamp(now), updated_at=_stamp(now),
+        started_at=_stamp(now), updated_at=_stamp(now), rev=1,
     )
     return record
 
 
 def mark(record: dict, status: str, now: datetime, **fields) -> None:
-    record.update(status=status, updated_at=_stamp(now), **{k: v for k, v in fields.items() if v not in (None, "")})
+    """Every mark also counts up `rev`, so the merge can tell a later view from an earlier one in the same second."""
+    record.update(status=status, updated_at=_stamp(now), rev=(ledgerdoc.rev(record) or 0) + 1,
+                  **{k: v for k, v in fields.items() if v not in (None, "")})
 
 
 def find_missed(records: list[dict], now: datetime) -> list[dict]:

@@ -142,8 +142,9 @@ class ByteExactEvidenceU101(unittest.TestCase):
         work, blob = read(os.path.join(early, "ledger.json")), git(early, "show", "HEAD:ledger.json").stdout
         status = git(early, "status", "--porcelain").stdout
         # Documented, not asserted (git-version dependent): CRs left, empty status, differing hashes on git 2.55.
-        print(f"\n[U101 9a] git {git(early, '--version').stdout.decode().strip()}: CR work={work.count(b'\r')} "
-              f"blob={blob.count(b'\r')} status_empty={not status.strip()} bytes_equal={work == blob}")
+        cr = b"\r"  # outside the f-string: Python 3.11 (the runner's version) allows no backslash inside one
+        print(f"\n[U101 9a] git {git(early, '--version').stdout.decode().strip()}: CR work={work.count(cr)} "
+              f"blob={blob.count(cr)} status_empty={not status.strip()} bytes_equal={work == blob}")
         # 9e (first half): whenever the working bytes differ from the blob, the C-42b check refuses.
         self.assertEqual(gitops.byte_clean(early), work == blob)
         # 9b: checkout alone (documented). 9c: delete, then checkout.

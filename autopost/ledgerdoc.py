@@ -130,6 +130,18 @@ def _attempt(record: dict) -> int:
         return 0
 
 
+def rev(record: dict) -> int | None:
+    """How many times this attempt's record was marked (`rev`), or None when it is missing or not a whole number.
+
+    Every status change of one attempt is written by the one run that owns it, one after another, so a higher `rev`
+    is always the later view. `updated_at` alone cannot tell: it has whole seconds, and two marks can share one.
+    """
+    value = record.get("rev")
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
 def prior_items(record: dict) -> list:
     """`prior` as a list. A hand-edited value that is not a list is kept as one item, never split or dropped (audit M3)."""
     value = record.get("prior")
@@ -148,7 +160,8 @@ def _same_run(a: dict, b: dict) -> bool:
 
 
 def _r3(theirs: dict, ours: dict) -> dict:
-    """Same attempt of one run: resolved first, then the newer view, then the higher rank, then the local copy."""
+    """Same attempt of one run: resolved first, then G43, then the later mark (`rev`), then the newer view, then the
+    higher rank, then the local copy."""
     ra, rb = bool(theirs.get("resolved_as")), bool(ours.get("resolved_as"))
     if ra != rb:
         return theirs if ra else ours
@@ -161,6 +174,12 @@ def _r3(theirs: dict, ours: dict) -> dict:
         pa, pb = theirs.get("status") == _PUBLISHING, ours.get("status") == _PUBLISHING
         if pa != pb:
             return theirs if pa else ours
+    # The later mark wins even within one second (Linux dry run 48763765795: `publishing` and the `failed` that
+    # followed it shared a second, and the rank rule below kept the stale `publishing`). Records written before
+    # `rev` existed have none and fall through to the rules below, unchanged.
+    va, vb = rev(theirs), rev(ours)
+    if va is not None and vb is not None and va != vb:
+        return theirs if va > vb else ours
     ua, ub = _s(theirs, "updated_at"), _s(ours, "updated_at")
     if ua != ub:
         return theirs if ua > ub else ours
