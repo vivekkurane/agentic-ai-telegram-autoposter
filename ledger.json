@@ -53,5 +53,19 @@
     "updated_at": "2026-12-10T19:23:55+05:30",
     "headline": "Interview prep: agents, RAG and safe code",
     "message_id": 33
+  },
+  {
+    "slot_id": "2026-12-11-1000-IST",
+    "date": "2026-12-11",
+    "slot": "am",
+    "attempts": 1,
+    "pillar": "workflows",
+    "status": "published",
+    "trigger": "manual",
+    "run_id": "48701402012",
+    "started_at": "2026-12-11T08:22:35+05:30",
+    "updated_at": "2026-12-11T08:23:51+05:30",
+    "headline": "Calibrate Your LLM Judge Before Trusting It in CI",
+    "message_id": 38
   }
 ]

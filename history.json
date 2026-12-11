@@ -352,5 +352,58 @@
     "urls": [],
     "status": "published",
     "message_id": 33
+  },
+  {
+    "date": "2026-12-11",
+    "slot": "am",
+    "pillar": "workflows",
+    "headline": "Calibrate Your LLM Judge Before Trusting It in CI",
+    "urls": [
+      "https://www.promptfoo.dev/docs/guides/llm-as-a-judge"
+    ],
+    "status": "published",
+    "message_id": 38,
+    "notes": [
+      "Start with one llm-rubric and one clear pass/fail criterion per test.",
+      "Stack is-json or javascript checks before the judge to catch format errors cheaply.",
+      "For local vLLM judges, set showThinking: false so only final content is graded."
+    ],
+    "try_it": "npx promptfoo eval --no-cache -o results.json",
+    "card": {
+      "title": "LLM as a Judge: Rubric, Layers, Calibration",
+      "subtitle": "Grade open-ended agent output with a rubric, not exact match",
+      "points": [
+        {
+          "head": "Write one rubric",
+          "body": "Use llm-rubric with one clear pass/fail criterion and a list of checks.",
+          "icon": "rule"
+        },
+        {
+          "head": "Layer cheap checks",
+          "body": "Add is-json or javascript asserts first. Judge only open-ended quality.",
+          "icon": "layers"
+        },
+        {
+          "head": "Calibrate the judge",
+          "body": "Run it on labeled pass/fail examples before using it as a CI gate.",
+          "icon": "fact_check"
+        },
+        {
+          "head": "Treat output as untrusted",
+          "body": "Candidate text can inject instructions. Keep judge prompts injection-safe.",
+          "icon": "security"
+        }
+      ],
+      "code": [
+        "npx promptfoo eval --no-cache -o results.json",
+        "npx promptfoo view"
+      ],
+      "flow": [
+        "Candidate output",
+        "Deterministic",
+        "Judge rubric",
+        "Verdict"
+      ]
+    }
   }
 ]
