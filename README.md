@@ -71,8 +71,8 @@ Each draft is sent to `ADMIN_CHAT_ID` exactly as it would appear in the channel,
   No tap in time → the post is **skipped** and nothing is published.
 - A skipped draft is saved to `history.json` (`"status": "skipped"`) so it is not proposed again.
 - Only taps from `ADMIN_CHAT_ID` count, and only on the current preview.
-- After the review period, set the repository variable `REQUIRE_APPROVAL` to `false` to publish
-  automatically. `ADMIN_CHAT_ID` is then no longer needed.
+- Approval is always required. The repository variable `REQUIRE_APPROVAL` is ignored: setting it to
+  `false` only adds a warning to the log and to the preview. `ADMIN_CHAT_ID` is needed for every real run.
 
 Runner minutes: a quick tap costs a few minutes per post. If you never tap, each post holds a runner
 for the full timeout, which could exceed the free minutes of a *private* repo (public repos are free).
@@ -120,7 +120,7 @@ python main.py --ledger-report
 prints the slots of the last 7 days with their status and how late each run started. `LEDGER_PATH` overrides
 the file location.
 
-## Curriculum (planning only, P1.1)
+## Curriculum and lesson posts (P1.1, P1.2a)
 
 `curriculum.json` is the channel's learning plan:
 - three levels (Beginner, Intermediate, Advanced) and topic categories with subtopics;
@@ -133,9 +133,51 @@ N-1. A lesson can also need lessons from other series and other paths. A lesson 
 prerequisites can never form a cycle. `autopost/curriculum.py` checks all of this, and the test step runs that
 check on every run, so a broken edit stops the run before anything is drafted.
 
-**Nothing that posts reads the curriculum yet.** The schedule (`SLOT_SCHEDULE` in `autopost/pillars.py`),
-drafting, approval and the ledger are unchanged. The proposed LEARN / BUILD / PRACTICE week in `weekly_plan` is
-data only; switching it on is a later step that needs approval.
+**The live schedule does not read the curriculum.** `SLOT_SCHEDULE` in `autopost/pillars.py` is unchanged and no
+scheduled slot is a lesson. `weekly_plan.status` is `proposed` (data only); switching it to `live` is a later,
+separately approved step (P1.2c).
+
+### Lesson posts (P1.2a: built, not yet switched on)
+
+Two post types teach the curriculum: `lesson` (📘 LEARN, a tutorial) and `build` (🛠️ BUILD, one project step). They
+run only when chosen (`--pillar lesson|build`, or the workflow's `pillar` input), and:
+- **while `weekly_plan.status` is `proposed`, only dry runs work.** A real run stops with "lesson posts start when
+  the weekly plan is live" and exit code 2, before the ledger is touched;
+- **a real lesson run publishes only from GitHub Actions** (`GITHUB_ACTIONS=true` with an event name). Anywhere
+  else it stops with "lesson posts publish only from GitHub Actions";
+- there is no input that names a lesson: `autopost/lessons.py` picks the track's next lesson (the active series
+  first, then file order; every prerequisite published; a lesson that may already be in the channel is never
+  offered). A lesson skipped or left to expire twice in 14 days is parked for 7 days. When nothing is eligible,
+  or no official source is found, the slot runs the fallback pillar (LEARN → workflows, BUILD → repos) and the
+  preview says why;
+- sources come only from the lesson's official domains. A docs URL may be cited again only within its own series,
+  at most 3 times, when fewer than 2 unseen official pages were found;
+- the caption has a title, series, part and level set by code, and a "📖 Read the full lesson" line. The full lesson
+  (400 to 700 words) is sent to the admin as `lesson-page.html` with the preview. **The Telegraph page is created
+  only after Approve**; if the post is then not sent, the page is edited to "This lesson was not published.";
+- model-written code is never run. Code appears only on the page, labelled "Illustrative: not run", and BUILD
+  captions say so;
+- Approve / Regenerate / Skip and "timeout = skip" are unchanged. Before the send the lesson is claimed on GitHub
+  (one claim per lesson) and the state is checkpointed; if either cannot be confirmed, nothing is sent.
+
+### Resolving a lesson by hand (laptop only)
+
+If a lesson send was uncertain or its claim was left open, that lesson and everything after it wait. When a run
+finds an open conflict in a lesson's claim record, it tells the admin once (one message per lesson, listing the keys
+exactly as `--acknowledge-conflict` takes them). Check the channel, then record what you found:
+
+```powershell
+python main.py --resolve-lesson zero-03 --owner <token> --published 123
+```
+
+```powershell
+python main.py --resolve-lesson zero-03 --owner <token> --not-published
+```
+
+Without `--yes` it only prints a preview. With `--yes` it makes one commit with your own git identity on top of
+the fetched `main` and pushes it without force; if GitHub moved on, nothing is written and you run it again. Other
+forms: `--confirm-not-published`, `--acknowledge-conflict KEY [--primary M]`, `--recover KEY`, and `--quarantine`
+for the quarantine record. It sends nothing to Telegram, needs no bot credential and is never run by a workflow.
 
 ```powershell
 python main.py --curriculum-report
@@ -143,7 +185,7 @@ python main.py --curriculum-report
 
 prints:
 - each series as active, queued, blocked (with the missing lesson) or completed, for both tracks;
-- each path's progress. Lessons count as done once posts record a `lesson_id`; none do yet;
+- each path's progress. Lessons count as done once posts record a `lesson_id`;
 - the subtopics of the posts of the last 7 and 30 days, with repeated topics. They are matched by keywords, so
   they are approximate, and marked PRELIMINARY while the history is shorter than the window;
 - the proposed weekly plan and its content mix.
@@ -303,7 +345,7 @@ It needs a few weeks of data. `SUBSCRIBERS_PATH` overrides the file location. Lo
 3. The bot must not have a webhook set (webhooks and `getUpdates` are mutually exclusive).
 4. In the GitHub repo, add these **Actions secrets**: `ANTHROPIC_API_KEY`, `TAVILY_API_KEY`,
    `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` (e.g. `@AgenticAIGenAI`), `ADMIN_CHAT_ID`.
-   Optional **variables**: `REQUIRE_APPROVAL`, `APPROVAL_TIMEOUT_MIN`.
+   Optional **variable**: `APPROVAL_TIMEOUT_MIN`. (`REQUIRE_APPROVAL` is ignored: approval is always on.)
 5. Push the repo. The workflow runs daily at 10:00 AM, 2:00 PM and 7:00 PM IST (04:30, 08:30 and
    13:30 UTC), with a backup run 40 minutes after each, and commits `history.json`, `ledger.json` and
    `subscribers.csv`.

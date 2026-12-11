@@ -105,6 +105,37 @@ def details(step: str, log_dir: str, secrets=(), tail: bool = False) -> str:
     return "\n".join(picked)[-MAX_DETAIL_CHARS:]
 
 
+class _NotePairs(dict):
+    """A JSON object read for the alert: the last value wins (as before), and every occurrence of the keys that
+    decide what the element is stays visible, so a duplicated or lesson-like key never passes as a slot record."""
+
+    occurrences: dict
+
+
+_WATCHED = ("slot_id", "kind", "run_id")
+
+
+def _note_pairs(pairs):
+    obj = _NotePairs(pairs)
+    obj.occurrences = {k: [v for key, v in pairs if key == k] for k in _WATCHED}
+    return obj
+
+
+def _is_slot_element(r) -> bool:
+    """C-41/C-41a: skip non-objects, duplicated watched keys, non-string slot_id/kind, and lesson/quarantine elements."""
+    if not isinstance(r, _NotePairs):
+        return False
+    occ = r.occurrences
+    if any(len(occ[k]) > 1 for k in _WATCHED):
+        return False
+    for k in ("slot_id", "kind"):
+        if any(not isinstance(v, str) for v in occ[k]):
+            return False
+    if any(v.startswith("lesson:") or v == "lesson-quarantine" for v in occ["slot_id"]):
+        return False
+    return not any(v in ("lesson_claim", "lesson_quarantine") for v in occ["kind"])
+
+
 def ledger_note(path: str, run_id: str, dry_run: bool = False, post_outcome: str | None = None, save_failed: bool = False) -> str:
     """Whether this run put anything in the channel. Says "nothing was published" only when that is certain: a dry
     run, a posting step that never ran, or this run's own ledger records. post_outcome None = not known.
@@ -115,12 +146,12 @@ def ledger_note(path: str, run_id: str, dry_run: bool = False, post_outcome: str
         return NOT_RUN
     try:
         with open(path, encoding="utf-8") as fh:
-            records = json.load(fh)
-    except (OSError, ValueError):
+            records = json.load(fh, object_pairs_hook=_note_pairs)
+    except Exception:  # any read or hook failure: say nothing is known (NO_RECORD), never crash the alert
         records = []
     if not isinstance(records, list):
         records = []
-    mine = [r for r in records if isinstance(r, dict) and run_id and str(r.get("run_id", "")) == str(run_id)]
+    mine = [r for r in records if _is_slot_element(r) and run_id and str(r.get("run_id", "")) == str(run_id)]
     if not mine:
         return NO_RECORD
     notes = []

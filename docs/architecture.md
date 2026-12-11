@@ -42,9 +42,8 @@ flowchart TD
 
     EXTRAS --> APPROVE
     POLL --> APPROVE
-    APPROVE{"Approval on?"}
-    APPROVE -->|"yes"| REVIEW["Preview to admin chat<br/>Approve / Regenerate / Skip"]
-    APPROVE -->|"no, after 30 Dec"| PUB
+    APPROVE["Approval (always required)"]
+    APPROVE --> REVIEW["Preview to admin chat<br/>Approve / Regenerate / Skip"]
     REVIEW -->|"Approve"| PUB["Publish to channel<br/>@AgenticAIGenAI"]
     REVIEW -->|"Regenerate"| DRAFT
     REVIEW -->|"Skip or timeout"| HIST
@@ -85,5 +84,6 @@ flowchart LR
 | Delivery | `publisher.py`, `approval.py`, `notes_page.py`, `notespdf.py` |
 | Growth and earning | `growth.py`, `affiliates.py`, `instagram.py`, `sharing.py`, `starthere.py` |
 | Reliability | `ledger.py` (slot IDs, execution ledger), `statefiles.py` (merge before push), `alerts.py`, `runalert.py` (run failure alert; `autopost-watchdog.yml` backs it up), `redact.py` (blanks credentials in alerts) |
-| Curriculum (planning only) | `curriculum.py` reads `curriculum.json` (levels, topics, paths, series, lessons, proposed weekly plan); used only by `--curriculum-report`, not by any posting run |
+| Curriculum and lessons | `curriculum.py` reads `curriculum.json` (levels, topics, paths, series, lessons, weekly plan, status `proposed`); `lessons.py` (next lesson, parking, `ensure_publishable`, official-source search, narrow URL reuse); `lessondraft.py` (LEARN/BUILD drafts and checks); `notes_page.py` (lesson page, created only after Approve, stubbed if not sent). Read only by `lesson`/`build` runs, which are dry-run only until the plan is live |
+| Lesson claim and recovery | `claim.py` (lesson claim and pre-send checkpoint on GitHub), `gitops.py`, `ledgerdoc.py`, `ledgerio.py`, `lessonrec.py` (claim records), `evidence.py` (bounded scanner for malformed items), `resolve.py` (`--resolve-lesson`, laptop only) |
 | State | `history.json`, `ledger.json`, `subscribers.csv`, `affiliates.json`; `curriculum.json` (hand-edited, never written by a run) |

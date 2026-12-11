@@ -8,47 +8,60 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
 
-from . import ledger
+from . import gitops, ledgerdoc
 from .history import HISTORY_LIMIT
 
 HISTORY_FILE, LEDGER_FILE, SUBSCRIBERS_FILE = "history.json", "ledger.json", "subscribers.csv"
-# When both sides hold a record for the same slot, the one that got further wins.
-_RANK = {ledger.PUBLISHED: 4, ledger.PUBLISHING: 3, ledger.SKIPPED: 2, ledger.EXPIRED: 2, ledger.MISSED: 0}
 
 
 def _entry_key(entry: dict) -> tuple:
-    return tuple(str(entry.get(k, "")) for k in ("date", "slot", "pillar", "headline", "status"))
+    """History identity (S2): a published message, else the event ID, else the old fields. The lesson is in all three."""
+    lesson = str(entry.get("lesson_id") or "")
+    if entry.get("status") == "published" and entry.get("message_id"):
+        return ("published", lesson, str(entry["message_id"]))
+    if entry.get("entry_id"):
+        return ("entry", lesson, str(entry["entry_id"]))
+    return _legacy_key(entry)
+
+
+def _legacy_key(entry: dict) -> tuple:
+    return ("legacy", *(str(entry.get(k, "")) for k in ("date", "slot", "pillar", "headline", "status")), str(entry.get("lesson_id") or ""))
+
+
+def _same_post(a: dict, b: dict) -> bool:
+    """Same identity; or the same old fields when at most one side carries each distinguishing ID.
+
+    Two different message IDs, or two different event IDs, are never merged.
+    """
+    if _entry_key(a) == _entry_key(b):
+        return True
+    both = lambda name: bool(a.get(name)) and bool(b.get(name))  # noqa: E731
+    return _legacy_key(a) == _legacy_key(b) and not both("entry_id") and not both("message_id")
+
+
+def trim_history(entries: list[dict]) -> list[dict]:
+    """The newest HISTORY_LIMIT entries without a lesson; entries with a `lesson_id` are never dropped (S2.6)."""
+    plain = [i for i, e in enumerate(entries) if not e.get("lesson_id")]
+    keep = set(plain[-HISTORY_LIMIT:]) if HISTORY_LIMIT else set()
+    return [e for i, e in enumerate(entries) if e.get("lesson_id") or i in keep]
 
 
 def merge_history(theirs: list[dict], ours: list[dict]) -> list[dict]:
-    """Their entries, plus ours that they do not have, oldest first."""
-    seen = {_entry_key(e) for e in theirs}
+    """Their entries, plus ours that they do not have, oldest first. For the same post the remote copy wins."""
     merged = list(theirs)
     for entry in ours:
-        if _entry_key(entry) not in seen:
-            seen.add(_entry_key(entry))
+        if not any(_same_post(entry, other) for other in merged):
             merged.append(entry)
     merged.sort(key=lambda e: str(e.get("date", "")))  # stable: entries of one day keep their order
-    return merged[-HISTORY_LIMIT:]
-
-
-def _better(a: dict, b: dict) -> dict:
-    rank_a, rank_b = _RANK.get(a.get("status"), 1), _RANK.get(b.get("status"), 1)
-    if rank_a != rank_b:
-        return a if rank_a > rank_b else b
-    return a if str(a.get("updated_at", "")) >= str(b.get("updated_at", "")) else b
+    return trim_history(merged)
 
 
 def merge_ledger(theirs: list[dict], ours: list[dict]) -> list[dict]:
-    """One record per slot ID: the one that got further, or the newer one."""
-    by_id: dict[str, dict] = {}
-    for record in list(theirs) + list(ours):
-        sid = str(record.get("slot_id", ""))
-        by_id[sid] = _better(record, by_id[sid]) if sid in by_id else record
-    return [by_id[sid] for sid in sorted(by_id)][-ledger.LIMIT:]
+    """Slot records by the attempt rules R1-R4; lesson and quarantine records by the lossless union (ledgerdoc)."""
+    doc = ledgerdoc.merge_docs(ledgerdoc.doc_from_records(theirs), ledgerdoc.doc_from_records(ours))
+    return ledgerdoc.doc_records(doc)
 
 
 def merge_csv(theirs: str, ours: str) -> str:
@@ -64,6 +77,14 @@ def merge_csv(theirs: str, ours: str) -> str:
     return "\n".join([header, *sorted(rows)]) + "\n"
 
 
+def _text(data: bytes | str, name: str) -> str:
+    """history.json and subscribers.csv as text. Only ledger.json is read strictly (C-39, through ledgerdoc); here a
+    byte-order mark is dropped from the CSV (a copy saved from Excel) and kept in history.json, as before P1.2a."""
+    if not isinstance(data, (bytes, bytearray)):
+        return data
+    return bytes(data).decode("utf-8-sig" if name == SUBSCRIBERS_FILE else "utf-8")
+
+
 def _json_list(text: str, name: str) -> list[dict]:
     if not text.strip():
         return []
@@ -77,18 +98,21 @@ def _dump(entries: list[dict]) -> str:
     return json.dumps(entries, indent=2, ensure_ascii=False) + "\n"
 
 
-def merged_text(name: str, theirs: str, ours: str) -> str:
+def merged_text(name: str, theirs: bytes | str, ours: bytes | str) -> str:
+    """The merged file text. ledger.json goes through the byte-exact element loader (C-34, C-39)."""
+    if name == LEDGER_FILE:
+        doc = ledgerdoc.merge_docs(ledgerdoc.parse_doc(theirs, name), ledgerdoc.parse_doc(ours, name))
+        return ledgerdoc.dumps(ledgerdoc.doc_records(doc))
+    theirs, ours = _text(theirs, name), _text(ours, name)
     if name == HISTORY_FILE:
         return _dump(merge_history(_json_list(theirs, name), _json_list(ours, name)))
-    if name == LEDGER_FILE:
-        return _dump(merge_ledger(_json_list(theirs, name), _json_list(ours, name)))
     return merge_csv(theirs, ours)
 
 
-def _remote(ref: str, name: str) -> str:
-    """The file as it is at `ref` ('' if it does not exist there)."""
-    result = subprocess.run(["git", "show", f"{ref}:{name}"], capture_output=True)
-    return result.stdout.decode("utf-8") if result.returncode == 0 else ""
+def _remote(ref: str, name: str) -> bytes:
+    """The file's repository bytes at `ref` (b'' if it does not exist there). A failed read raises GitError rather
+    than counting as empty, so the save step retries instead of writing our copy over GitHub's (audit C1)."""
+    return gitops.show(".", ref, name) or b""
 
 
 def merge_with(ref: str, directory: str = ".", remote=_remote) -> list[str]:
@@ -97,22 +121,29 @@ def merge_with(ref: str, directory: str = ".", remote=_remote) -> list[str]:
     for name in (HISTORY_FILE, LEDGER_FILE, SUBSCRIBERS_FILE):
         path = os.path.join(directory, name)
         theirs = remote(ref, name)
-        ours = ""
+        ours = b""
         if os.path.exists(path):
-            with open(path, encoding="utf-8", newline="") as fh:
+            with open(path, "rb") as fh:
                 ours = fh.read()
-        if not theirs.strip() and not ours.strip():
+        if _blank(theirs) and _blank(ours):
             continue
-        merged = merged_text(name, theirs, ours)
-        if merged != ours:
-            with open(path, "w", encoding="utf-8", newline="") as fh:
+        merged = merged_text(name, theirs, ours).encode("utf-8")
+        if merged != (ours if isinstance(ours, bytes) else ours.encode("utf-8")):
+            with open(path, "wb") as fh:
                 fh.write(merged)
             changed.append(name)
     return changed
 
 
+def _blank(data: bytes | str) -> bool:
+    return not (data.strip() if isinstance(data, (bytes, bytearray)) else data.strip())
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit("usage: python -m autopost.statefiles <git ref of the newest remote copy>")
-    names = merge_with(sys.argv[1])
+    try:
+        names = merge_with(sys.argv[1])
+    except gitops.GitError as exc:
+        sys.exit(f"Could not read the remote copy: {exc}")
     print("Merged with the remote copy: " + (", ".join(names) if names else "nothing to merge"))

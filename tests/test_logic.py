@@ -105,9 +105,16 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.load({**base, "TAVILY_API_KEY_2": "t"}).tavily_api_keys, ("t",))
         self.assertEqual(self.load({**base, "TAVILY_API_KEY_2": ""}).tavily_api_keys, ("t",))
 
-    def test_approval_can_be_turned_off(self):
-        config = self.load({"REQUIRE_APPROVAL": "false"})
-        self.assertFalse(config.require_approval)
+    def test_approval_cannot_be_turned_off(self):  # AP1 (replaces test_approval_can_be_turned_off)
+        for value in ("false", "0", "no", "off", " OFF\n"):
+            with self.assertLogs("autopost.config", "WARNING") as logs:
+                config = self.load({"REQUIRE_APPROVAL": value, "ADMIN_CHAT_ID": "42"})
+            self.assertIs(config.require_approval, True)
+            self.assertIn("REQUIRE_APPROVAL=false is ignored: every post needs admin approval", logs.output[0])
+
+    def test_a_real_run_needs_the_admin_chat_even_with_approval_off(self):  # AP4
+        with self.assertRaisesRegex(ConfigError, "ADMIN_CHAT_ID"):
+            self.load({"REQUIRE_APPROVAL": "false"})
 
     def test_dry_run_needs_no_telegram_settings(self):
         with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "a", "TAVILY_API_KEY": "t"}, clear=True):

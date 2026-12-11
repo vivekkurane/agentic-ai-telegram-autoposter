@@ -33,6 +33,10 @@ class Pillar:
     is_album: bool = False
     # Posts of this pillar also get a long-form notes page (a Telegraph article) linked from the caption.
     has_notes: bool = False
+    # Curriculum posts (P1.2): the track ("learn" or "build") whose next lesson this pillar teaches.
+    track: str = ""
+    # The pillar that runs instead when the track has no eligible lesson.
+    fallback: str = ""
 
 
 PILLARS: dict[str, Pillar] = {
@@ -133,6 +137,28 @@ PILLARS: dict[str, Pillar] = {
         topic="general",
         windows_days=(),
         is_album=True,
+    ),
+    "lesson": Pillar(
+        key="lesson",
+        name="LEARN lesson",
+        label="📘 LEARN",
+        angle="The next lesson of the LEARN track, from curriculum.json (selected by autopost/lessons.py).",
+        searches=(),
+        topic="general",
+        windows_days=(),
+        track="learn",
+        fallback="workflows",
+    ),
+    "build": Pillar(
+        key="build",
+        name="BUILD step",
+        label="🛠️ BUILD",
+        angle="The next step of the BUILD track, from curriculum.json (selected by autopost/lessons.py).",
+        searches=(),
+        topic="general",
+        windows_days=(),
+        track="build",
+        fallback="repos",
     ),
     "poll": Pillar(
         key="poll",

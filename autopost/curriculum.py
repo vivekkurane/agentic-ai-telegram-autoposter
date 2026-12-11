@@ -27,6 +27,9 @@ VERSION = 1
 LIMITS = {"title": 60, "problem": 160, "objective": 140, "outcome": 160, "concept": 80, "mistake": 120}
 COUNTS = {"concepts": (2, 6), "mistakes": (1, 3), "subtopics": (1, 3), "sources": (1, 4)}
 BLUEPRINT_MAX_CHARS = 1800
+# weekly_plan.status (G31): "proposed" until P1.2c switches it on. Real lesson and build runs need "live" (D6).
+PROPOSED, LIVE = "proposed", "live"
+PLAN_STATUSES = (PROPOSED, LIVE)
 
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 # Pillars that revise the week's lessons on purpose (the same list poll.recent_posts leaves out of "lessons").
@@ -159,6 +162,21 @@ class Curriculum:
             needed.append(self.get_series(lesson.series).lessons[lesson.part - 2].id)
         needed += [p for p in lesson.prerequisites if p not in needed]
         return tuple(needed)
+
+    def all_requirements(self, lesson_id: str) -> tuple[str, ...]:
+        """Everything a lesson depends on, transitively (selection rule 4), nearest first, each once."""
+        seen: list[str] = []
+        todo = list(self.requirements(lesson_id))
+        while todo:
+            needed = todo.pop(0)
+            if needed not in seen:
+                seen.append(needed)
+                todo.extend(self.requirements(needed))
+        return tuple(seen)
+
+    @property
+    def live(self) -> bool:
+        return self.weekly_plan.status == LIVE
 
     def level_span(self, series: Series) -> str:
         ranks = sorted({self.levels[lesson.level].rank for lesson in series.lessons})
@@ -476,7 +494,10 @@ def _parse_plan(raw: dict, tracks: dict) -> WeeklyPlan:
     if sum(target.values()) != 100:
         raise CurriculumError(f"{where}: 'target_mix' adds up to {sum(target.values())}%, not 100%")
     outside = _texts(raw, "outside_mix", where, 40, (0, 10))
-    plan = WeeklyPlan(_text(raw, "status", where), slots, formats, days, target, outside)
+    status = _text(raw, "status", where)
+    if status not in PLAN_STATUSES:
+        raise CurriculumError(f"{where}: 'status' must be one of {', '.join(PLAN_STATUSES)}, not {status!r}")
+    plan = WeeklyPlan(status, slots, formats, days, target, outside)
 
     counts = plan.counts()
     for category in counts:
@@ -816,7 +837,8 @@ def report(curriculum: Curriculum, history: list[dict], now: datetime | None = N
         lines += ["History has lessons the curriculum does not: " + ", ".join(unknown), ""]
 
     plan = curriculum.weekly_plan
-    lines.append(f"Weekly plan: {plan.status}")
+    lines.append(f"Weekly plan: {plan.status}" + ("" if plan.status == LIVE else
+                 " (data only: the live scheduler, autopost/pillars.py SLOT_SCHEDULE, does not read it)"))
     lines.append("  " + " " * 11 + "".join(f"{slot:<28}" for slot in plan.slots).rstrip())
     for day in DAYS:
         lines.append(f"  {day.title():<11}" + "".join(f"{plan.formats[key]['name']:<28}" for key in plan.days[day]).rstrip())

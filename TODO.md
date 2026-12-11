@@ -33,4 +33,4 @@ Goal: grow the audience, then earn (affiliate links, sponsored posts).
 - [ ] Decide whether to automate Instagram posting (Claude to confirm Meta's rules first)
 
 ## Dates
-- [ ] 30 Dec 2026: set the repo variable `REQUIRE_APPROVAL` to `false` (end of the review period)
+- [x] Approval stays on permanently (P1.2): `REQUIRE_APPROVAL` is ignored, so nothing is to be changed on 30 Dec 2026

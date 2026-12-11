@@ -28,7 +28,7 @@ on:
         description: "Override the slot's content pillar"
         type: choice
         default: auto
-        options: [auto, repos, workflows, research, roundup, cheatsheet, interview, studynotes, poll]
+        options: [auto, repos, workflows, research, roundup, cheatsheet, interview, studynotes, poll, lesson, build]
       extra_post:
         description: "Post even if this slot is already handled (a deliberate extra post)"
         type: boolean
@@ -102,7 +102,7 @@ jobs:
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}
           # Repo variables (Settings > Secrets and variables > Actions > Variables).
-          # After the review month, set REQUIRE_APPROVAL to false.
+          # Approval is always required; REQUIRE_APPROVAL is ignored.
           ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
           REQUIRE_APPROVAL: ${{ vars.REQUIRE_APPROVAL || 'true' }}
           APPROVAL_TIMEOUT_MIN: ${{ vars.APPROVAL_TIMEOUT_MIN || '60' }}

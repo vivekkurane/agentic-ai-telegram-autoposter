@@ -38,9 +38,8 @@
 
     EXTRAS --> APPROVE
     POLL --> APPROVE
-    APPROVE{"Approval on?"}
-    APPROVE -->|"yes"| REVIEW["Preview to admin chat<br/>Approve / Regenerate / Skip"]
-    APPROVE -->|"no, after 30 Dec"| PUB
+    APPROVE["Approval (always required)"]
+    APPROVE --> REVIEW["Preview to admin chat<br/>Approve / Regenerate / Skip"]
     REVIEW -->|"Approve"| PUB["Publish to channel<br/>@AgenticAIGenAI"]
     REVIEW -->|"Regenerate"| DRAFT
     REVIEW -->|"Skip or timeout"| HIST

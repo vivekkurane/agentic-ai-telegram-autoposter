@@ -14,12 +14,13 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Callable
 
+from . import ledgerdoc, ledgerio
 from .pillars import IST, MID_START_HOUR_IST, PM_START_HOUR_IST, POSTING_END, POSTING_START, SLOT_LABEL, SLOT_TIME, SLOTS, pillar_for, to_ist
 
 log = logging.getLogger(__name__)
 
 DEFAULT_PATH = "ledger.json"
-LIMIT = 400  # about four months of slots
+LIMIT = ledgerdoc.LIMIT  # about four months of slots (lesson and quarantine records are not counted)
 MAX_ATTEMPTS = 2  # a failed slot is tried once more automatically, then left for a manual run
 MISSED_LOOKBACK_DAYS = 3
 REPORT_DAYS = 7
@@ -70,26 +71,35 @@ def _stamp(now: datetime) -> str:
     return to_ist(now).isoformat(timespec="seconds")
 
 
+stamp = _stamp
+
+
 def load(path: str = DEFAULT_PATH) -> list[dict]:
-    """A missing file is empty; a corrupt file raises rather than being overwritten."""
+    """A missing file is empty; a corrupt file raises rather than being overwritten.
+
+    The file is read as bytes and every element is sorted into its part (ledgerdoc): slot records come back as
+    they are, in file order; lesson claim records and the quarantine record come back in their written form.
+    A byte-order mark or invalid UTF-8 raises, so no lesson decision is made from a damaged file.
+    """
     if not os.path.exists(path):
         return []
-    with open(path, encoding="utf-8") as fh:
-        content = fh.read().strip()
-    if not content:
-        return []
-    data = json.loads(content)
-    if not isinstance(data, list):
-        raise ValueError(f"{path} must contain a JSON list")
-    return data
+    with open(path, "rb") as fh:
+        data = fh.read()
+    doc = ledgerdoc.parse_doc(data, path)
+    return ledgerdoc.doc_records(doc, trim=False)
 
 
 def save(path: str, records: list[dict]) -> None:
+    """Write the slot records sorted and trimmed, then every lesson record, then the quarantine (C-32, C-36).
+
+    Written as UTF-8 with LF line ends on every system (`newline=""`), so the bytes match the git blob.
+    """
+    out = ledgerdoc.doc_records(ledgerdoc.doc_from_records(records))
     directory = os.path.dirname(os.path.abspath(path))
     fd, tmp_path = tempfile.mkstemp(dir=directory, suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(records[-LIMIT:], fh, indent=2, ensure_ascii=False)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+            json.dump(out, fh, indent=2, ensure_ascii=False)  # the same text as ledgerdoc.dumps
             fh.write("\n")
         os.replace(tmp_path, path)
     except BaseException:
@@ -98,8 +108,13 @@ def save(path: str, records: list[dict]) -> None:
         raise
 
 
+def slot_records(records: list) -> list[dict]:
+    """Only the slot records: lesson claim records and the quarantine record are never read as slots (C-36)."""
+    return [r for r in records if ledgerio.classify_plain(r) == ledgerio.SLOT]
+
+
 def find(records: list[dict], sid: str) -> dict | None:
-    for record in reversed(records):
+    for record in reversed(slot_records(records)):
         if record.get("slot_id") == sid:
             return record
     return None
@@ -137,23 +152,37 @@ def decide(records: list[dict], sid: str, *, trigger: str, now: datetime, force:
     return Verdict(True)  # failed or interrupted before anything was sent, or missed and now run by hand
 
 
+class ReopenError(RuntimeError):
+    """Invariant I1: a slot whose current attempt is publishing or published is never reopened."""
+
+
 def begin(
     records: list[dict], sid: str, *, slot: str, pillar: str, trigger: str, now: datetime, run_id: str = "", extra: bool = False
 ) -> dict:
-    """Open the slot's record (a retry re-uses it and counts the attempt). Returns the record, which lives in `records`."""
-    record = find(records, sid)
+    """Open the slot's record and start a new attempt. Returns the record, which lives in `records`.
+
+    A retry keeps the slot's record: the previous attempt is moved, field by field, into `prior` (nothing is
+    deleted) and the new attempt starts clean. A deliberate extra post on a settled or uncertain slot gets its own
+    record `<slot_id>+N`, so the first one keeps its result.
+    """
+    slots = slot_records(records)
+    record = find(slots, sid)
     if record is not None and extra and record.get("status") not in UNFINISHED + (MISSED,):
-        # A deliberate extra post gets its own record, so the first one keeps its result.
-        sid = f"{sid}+{sum(1 for r in records if str(r.get('slot_id', '')).startswith(sid)) + 1}"
+        sid = f"{sid}+{sum(1 for r in slots if str(r.get('slot_id', '')).startswith(sid)) + 1}"
         record = None
     if record is None:
         record = {"slot_id": sid, "date": to_ist(now).date().isoformat(), "slot": slot, "attempts": 0}
         records.append(record)
+    else:
+        if record.get("status") in (PUBLISHING, PUBLISHED):
+            raise ReopenError(f"Slot {sid} is {record.get('status')}; it is never reopened (use an extra post).")
+        record["prior"] = ledgerdoc.prior_items(record) + [ledgerdoc.snapshot(record)]
+        for key in [k for k in record if k not in ("slot_id", "date", "slot", "prior", "attempts")]:
+            del record[key]
     record.update(
         pillar=pillar, status=STARTED, trigger=trigger, run_id=run_id, attempts=int(record.get("attempts") or 0) + 1,
         started_at=_stamp(now), updated_at=_stamp(now),
     )
-    record.pop("reason", None)
     return record
 
 
@@ -166,7 +195,8 @@ def find_missed(records: list[dict], now: datetime) -> list[dict]:
 
     Counting starts at the first slot the ledger knows, so slots from before the ledger existed are not reported.
     """
-    known = [r for r in records if r.get("date") and r.get("slot") in SLOTS]
+    slots = slot_records(records)
+    known = [r for r in slots if r.get("date") and r.get("slot") in SLOTS]
     if not known:
         return []
     first = min(known, key=lambda r: (r["date"], SLOTS.index(r["slot"])))
@@ -179,13 +209,14 @@ def find_missed(records: list[dict], now: datetime) -> list[dict]:
             if (day.isoformat(), index) <= first_key or window_end(day, slot) > to_ist(now):
                 continue
             sid = slot_id(day, slot)
-            if find(records, sid) is None:
+            if find(slots, sid) is None:
                 missed.append({
                     "slot_id": sid, "date": day.isoformat(), "slot": slot, "pillar": pillar_for(slot_time(day, slot), slot).key,
                     "status": MISSED, "attempts": 0, "updated_at": _stamp(now), "reason": "No run started in this slot's window.",
                 })
-    records.extend(missed)
-    records.sort(key=lambda r: str(r.get("slot_id", "")))
+    # Only the slot part is re-sorted; lesson and quarantine records keep their place and are never dropped.
+    others = [r for r in records if ledgerio.classify_plain(r) != ledgerio.SLOT]
+    records[:] = sorted(slots + missed, key=lambda r: str(r.get("slot_id", ""))) + others
     return missed
 
 
@@ -212,7 +243,7 @@ def describe(record: dict) -> str:
 def report(records: list[dict], now: datetime | None = None, days: int = REPORT_DAYS) -> str:
     now = now or datetime.now(timezone.utc)
     cutoff = (to_ist(now).date() - timedelta(days=days - 1)).isoformat()
-    recent = [r for r in records if str(r.get("date", "")) >= cutoff]
+    recent = [r for r in slot_records(records) if str(r.get("date", "")) >= cutoff]
     if not recent:
         return "No slots in the ledger yet. A record is saved for every real run."
     lines = [f"Slots of the last {days} days", ""]
@@ -233,6 +264,7 @@ def report(records: list[dict], now: datetime | None = None, days: int = REPORT_
         lines.append(f"  {record.get('slot_id', '?')}  {status:<17} {record.get('pillar', '')}{late}{extra}")
         if record.get("reason"):
             lines.append(f"      {record['reason']}")
+        lines += [f"      {problem}" for problem in attempt_problems(record)]
     lines += ["", "Totals: " + ", ".join(f"{name} {count}" for name, count in sorted(counts.items()))]
     if delays:
         average, worst = round(sum(delays) / len(delays)), max(delays)
@@ -241,6 +273,15 @@ def report(records: list[dict], now: datetime | None = None, days: int = REPORT_
             + (f" (latest: {worst} min after)." if worst > 0 else ".")
         )
     return "\n".join(lines)
+
+
+def attempt_problems(record: dict) -> list[str]:
+    """Invariant I1 broken by a hand edit: a published attempt that is not the slot's last attempt."""
+    attempts = [(ledgerdoc._attempt({"attempts": s.get("attempt")}), s.get("status"))
+                for s in ledgerdoc.prior_items(record) if isinstance(s, dict)]
+    attempts.append((ledgerdoc._attempt(record), record.get("status")))
+    last = max(n for n, _ in attempts)
+    return [f"published attempt {n} is older than attempt {last}" for n, status in attempts if status == PUBLISHED and n < last]
 
 
 class Tracker:
@@ -253,6 +294,9 @@ class Tracker:
     @property
     def slot_id(self) -> str:
         return self.record["slot_id"]
+
+    def clock(self) -> datetime:
+        return self._clock()
 
     @property
     def status(self) -> str:
