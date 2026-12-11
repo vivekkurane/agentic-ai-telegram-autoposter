@@ -405,5 +405,59 @@
         "Verdict"
       ]
     }
+  },
+  {
+    "date": "2026-12-11",
+    "slot": "mid",
+    "pillar": "research",
+    "headline": "SpecRUA: Speculation Cuts Robot-Agent Latency Up to 19%",
+    "urls": [
+      "https://arxiv.org/html/2612.14929v1"
+    ],
+    "status": "published",
+    "message_id": 39,
+    "notes": [
+      "Read-only speculation runs predicted tool calls alongside LLM reasoning, cutting query rounds.",
+      "Action speculation preps next-stage calls while the robot moves, then finishes on the real observation.",
+      "On LIBERO-Pro and RoboTwin: up to 19.0% less latency, 20.3% fewer output tokens."
+    ],
+    "try_it": "Trace one of your agent loops and mark which tool calls are read-only and could be prefetched during LLM reasoning.",
+    "card": {
+      "title": "SpecRUA: Speculative Robot-Use Agents",
+      "subtitle": "Overlap LLM reasoning, tool calls and robot motion to cut latency",
+      "points": [
+        {
+          "head": "The latency problem",
+          "body": "A ReAct loop alternates: robot idles while LLM reasons, LLM waits while robot moves.",
+          "icon": "schedule"
+        },
+        {
+          "head": "Why digital tricks fail",
+          "body": "Physical actions are irreversible, slow and state-changing. No rollback for a bad grasp.",
+          "icon": "security"
+        },
+        {
+          "head": "Read-only speculation",
+          "body": "Within a stage, a local drafter predicts perception calls and runs them during reasoning.",
+          "icon": "visibility"
+        },
+        {
+          "head": "Action speculation",
+          "body": "Between stages, follow-up calls are prepared during motion and finished on the new observation.",
+          "icon": "bolt"
+        }
+      ],
+      "code": [],
+      "flow": [
+        "Observe",
+        "Draft calls",
+        "LLM reasons",
+        "Robot acts"
+      ],
+      "highlight": [
+        "SpecRUA",
+        "Speculative"
+      ]
+    }
   }
 ]

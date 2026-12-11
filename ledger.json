@@ -67,5 +67,19 @@
     "updated_at": "2026-12-11T08:23:51+05:30",
     "headline": "Calibrate Your LLM Judge Before Trusting It in CI",
     "message_id": 38
+  },
+  {
+    "slot_id": "2026-12-11-1400-IST",
+    "date": "2026-12-11",
+    "slot": "mid",
+    "attempts": 1,
+    "pillar": "research",
+    "status": "published",
+    "trigger": "schedule",
+    "run_id": "48730551129",
+    "started_at": "2026-12-11T12:14:27+05:30",
+    "updated_at": "2026-12-11T12:22:31+05:30",
+    "headline": "SpecRUA: Speculation Cuts Robot-Agent Latency Up to 19%",
+    "message_id": 39
   }
 ]
