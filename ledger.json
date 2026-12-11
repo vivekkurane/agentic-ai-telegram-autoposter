@@ -81,5 +81,19 @@
     "updated_at": "2026-12-11T12:22:31+05:30",
     "headline": "SpecRUA: Speculation Cuts Robot-Agent Latency Up to 19%",
     "message_id": 39
+  },
+  {
+    "slot_id": "2026-12-11-1900-IST",
+    "date": "2026-12-11",
+    "slot": "pm",
+    "attempts": 1,
+    "pillar": "studynotes",
+    "status": "published",
+    "trigger": "manual",
+    "run_id": "48829004431",
+    "started_at": "2026-12-11T22:18:40+05:30",
+    "updated_at": "2026-12-11T22:19:16+05:30",
+    "headline": "Study notes: bounding and speeding up agent loops",
+    "message_id": 40
   }
 ]

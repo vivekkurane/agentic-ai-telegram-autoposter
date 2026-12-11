@@ -459,5 +459,14 @@
         "Speculative"
       ]
     }
+  },
+  {
+    "date": "2026-12-11",
+    "slot": "pm",
+    "pillar": "studynotes",
+    "headline": "Study notes: bounding and speeding up agent loops",
+    "urls": [],
+    "status": "published",
+    "message_id": 40
   }
 ]
