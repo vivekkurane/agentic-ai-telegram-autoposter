@@ -539,5 +539,16 @@
     "status": "published",
     "message_id": 52,
     "entry_id": "2026-12-13-1000-IST/49013339080/1/published"
+  },
+  {
+    "date": "2026-12-13",
+    "slot": "am",
+    "pillar": "poll",
+    "headline": "How do you mainly run AI-generated code from your agents today?",
+    "urls": [],
+    "status": "published",
+    "message_id": 59,
+    "entry_id": "2026-12-13-1000-IST+2/49017981072/1/published",
+    "kind": "survey"
   }
 ]

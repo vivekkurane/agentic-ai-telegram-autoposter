@@ -160,13 +160,15 @@
     "slot": "am",
     "attempts": 1,
     "pillar": "poll",
-    "status": "publishing",
+    "status": "published",
     "trigger": "manual",
     "run_id": "49017981072",
     "started_at": "2026-12-13T01:16:49+05:30",
-    "updated_at": "2026-12-13T01:17:45+05:30",
-    "rev": 3,
+    "updated_at": "2026-12-13T01:17:47+05:30",
+    "rev": 5,
     "headline": "How do you mainly run AI-generated code from your agents today?",
-    "checkpoint": true
+    "checkpoint": true,
+    "send_started": "2026-12-13T01:17:47+05:30",
+    "message_id": 59
   }
 ]
