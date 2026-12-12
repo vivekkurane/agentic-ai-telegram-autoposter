@@ -7,12 +7,14 @@ M1: an error or a cancel after the claim push still ends our own claim and stubs
 M2: a byte-order mark in subscribers.csv no longer stops the save (only ledger.json is read strictly).
 M3: a hand-edited `prior` or `attempts` in a slot record does not crash the merge, and nothing in `prior` is lost.
 Linux dry run 48763765795: two marks of one attempt in the same second still merge as the later one (`rev`).
+Pre-merge: `rev` edge cases (G1-G3), the scanner on non-JSON values (L2), a rival runner and concurrent cleanup (T1).
 """
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timezone
 from unittest import mock
@@ -22,7 +24,7 @@ import tests as test_package
 import tests.test_checkpoint as tc
 import tests.test_resolve as tr
 from autopost import claim as claim_mod
-from autopost import gitops, ledgerdoc, resolve, statefiles
+from autopost import evidence, gitops, ledgerdoc, resolve, statefiles
 from autopost import ledger as L
 from autopost.pillars import PILLARS
 from tests.lessonfix import owner, record
@@ -364,6 +366,152 @@ class SameSecondMarks(unittest.TestCase):
         odd = slot(status="started", attempts=1, run_id="3", rev="7")
         L.mark(odd, L.AWAITING, now)
         self.assertEqual(odd["rev"], 1)  # a hand-edited value is not trusted
+
+
+class RevEdgesG1G3(unittest.TestCase):
+    """Pre-merge review of the `rev` fix: boundary values (G1), G43 when both views know the send (G2), and `prior`
+    snapshots of one attempt combined by `rev` (G3)."""
+
+    def test_g1_boundary_and_non_finite_revs(self):
+        for odd in (float("inf"), float("-inf"), float("nan"), 3.0):
+            with self.subTest(odd=odd):
+                self.assertIsNone(ledgerdoc.rev({"rev": odd}))
+                merged = ledgerdoc.merge_slot(view("publishing", rev=odd), view("failed", rev=1, reason="x"))
+                self.assertEqual(merged["status"], "publishing")  # ignored: the old rule decides
+        self.assertEqual(ledgerdoc.rev({"rev": 0}), 0)
+        big = 10 ** 30
+        self.assertEqual(ledgerdoc.rev({"rev": big}), big)
+        for a, b in ((view("publishing", rev=0), view("failed", rev=1, reason="x")),
+                     (view("publishing", rev=big - 1), view("failed", rev=big, reason="x"))):
+            for x, y in ((a, b), (b, a)):
+                self.assertEqual(ledgerdoc.merge_slot(x, y)["status"], "failed")
+        record = slot(status="started", attempts=1, run_id="555", rev=float("inf"))
+        L.mark(record, L.AWAITING, datetime(2026, 12, 14, 8, 40, tzinfo=timezone.utc))
+        self.assertEqual(record["rev"], 1)  # an untrusted value restarts the count
+
+    def test_g1_values_read_from_ledger_text(self):
+        """The same values as they arrive from ledger.json (Infinity and NaN are what Python's json reads them as)."""
+        def text(rev_text: str, status: str, extra: str = "") -> bytes:
+            return ('[{"slot_id": "%s", "date": "2026-12-14", "slot": "pm", "status": "%s", "attempts": 1, '
+                    '"run_id": "555", "updated_at": "%s", "rev": %s%s}]\n' % (SID, status, STAMP, rev_text, extra)).encode()
+        for rev_text in ("Infinity", "NaN", "-Infinity", "1e400", "2.0", "true", "\"9\""):
+            with self.subTest(rev=rev_text):
+                merged = statefiles.merged_text("ledger.json", text(rev_text, "publishing"),
+                                                text("1", "failed", ', "reason": "x"'))
+                (rec,) = json.loads(merged.replace("-Infinity", "null").replace("Infinity", "null").replace("NaN", "null"))
+                self.assertEqual(rec["status"], "publishing")
+        merged = json.loads(statefiles.merged_text("ledger.json", text("123456789012345678901234567890", "failed",
+                                                                         ', "reason": "x"'), text("4", "publishing")))
+        self.assertEqual(merged[0]["status"], "failed")
+
+    def test_g2_g43_keeps_publishing_when_both_views_know_the_send(self):
+        sent_publishing = view("publishing", rev=2, send_started=STAMP)
+        sent_failed = view("failed", rev=9, send_started=STAMP, reason="x")  # higher rev, would win without G43
+        for a, b in ((sent_publishing, sent_failed), (sent_failed, sent_publishing)):
+            self.assertEqual(ledgerdoc.merge_slot(a, b)["status"], "publishing")
+
+    def test_g3_prior_snapshots_of_one_attempt_are_combined_by_rev(self):
+        old_publishing = {"attempt": 1, "run_id": "555", "status": "publishing", "updated_at": STAMP, "rev": 3}
+        old_failed = {"attempt": 1, "run_id": "555", "status": "failed", "updated_at": STAMP, "rev": 4,
+                      "reason": claim_mod.NOT_CONFIRMED}
+        a = slot(status="started", attempts=2, run_id="556", rev=1, prior=[old_publishing])
+        b = slot(status="awaiting_approval", attempts=2, run_id="556", rev=2, prior=[old_failed])
+        for x, y in ((a, b), (b, a)):
+            merged = ledgerdoc.merge_slot(x, y)
+            self.assertEqual(merged["status"], "awaiting_approval")  # the current attempt: the later mark
+            self.assertEqual(merged["prior"], [old_failed])           # one snapshot of attempt 1: the later one
+
+
+# --- audit L2: the scanner never raises and never calls a non-JSON value evidence-free --------------------------
+
+class ScanNeverRaisesL2(unittest.TestCase):
+    def test_values_the_cache_key_cannot_encode_are_incomplete(self):
+        deep: list = []
+        for _ in range(3000):
+            deep = [deep]
+        for item in ({1, 2}, b"x", object(), deep):
+            with self.subTest(kind=type(item).__name__):
+                f = evidence.scan(item)  # raised TypeError / RecursionError before the fix
+                self.assertTrue(f.incomplete.startswith("unexpected failure"), f.incomplete)
+                self.assertTrue(f.evidence_bearing)
+
+    def test_non_json_values_inside_an_item_are_incomplete(self):
+        identity = [SID, "555", 1, "a" * 32]
+        for item in ((identity,), {"x": {1}}, [b"x"], {"identity": (1, 2)}):
+            with self.subTest(item=repr(item)[:40]):
+                f = evidence.scan(item)  # reported as evidence-free before the fix
+                self.assertTrue(f.incomplete, "a value the scanner cannot walk must make the scan incomplete")
+                self.assertTrue(f.evidence_bearing)
+        f = evidence.scan([identity, {"n": None, "b": True, "i": 3, "f": 2.5, "s": "x"}])
+        self.assertEqual(f.incomplete, "")  # every JSON type is still walked as before
+        self.assertEqual(f.identities, (ledgerdoc.canon(identity),))
+
+
+# --- T1: a released claim against a rival runner and concurrent cleanup ------------------------------------------
+
+class RivalCleanupT1(tc.RealGitCase):
+    def owner_of(self, run_id: str):
+        rec = self.bare_doc().lessons[tc.LESSON]
+        (entry,) = [o for key, o in rec.owners.items() if json.loads(key)[1] == run_id]
+        return {f["kind"] for f in entry.facts.values()}
+
+    def concurrent_saves(self, *runners) -> list[str]:
+        logs, errors = {}, []
+
+        def one(r):
+            try:
+                logs[r.run_id] = self.save(r)
+            except BaseException as exc:  # noqa: BLE001 - reported on the main thread
+                errors.append(f"{r.run_id}: {exc}")
+
+        threads = [threading.Thread(target=one, args=(r,)) for r in runners]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(240)
+        self.assertEqual(errors, [])
+        return [logs[r.run_id] for r in runners]
+
+    def test_cleanup_releases_only_our_owner_and_never_a_newer_claim(self):
+        # A: the claim push lands, then verification fails (M1): nothing is sent, A's own owner is released locally.
+        a = self.runner("a", "811", "mid", lesson=tc.LESSON)
+        with mock.patch.object(claim_mod, "verify", side_effect=ValueError("remote ledger unreadable")), \
+                self.assertLogs("autopost", "WARNING"):
+            _, exc_a = self.run_slot(a)
+        self.assertEqual(str(exc_a), claim_mod.NOT_CONFIRMED)
+        self.assertEqual(self.bare_lesson().live and len(self.bare_lesson().live), 1)  # A still live on GitHub
+        # B, a rival for the same lesson, is refused while A's release has not landed: no claim, nothing sent.
+        b = self.runner("b", "812", "pm", lesson=tc.LESSON)
+        head = self.head()
+        _, exc_b = self.run_slot(b)
+        self.assertIn(f"claimed by {tc.sid('mid')}", str(exc_b))
+        self.assertEqual((self.head(), self.channel()), (head, []))
+        # Concurrent cleanup: A's and B's save steps run at the same time against the same branch. Each fetches,
+        # merges and pushes without force; a rejected push is retried from a fresh fetch. Both must land.
+        self.concurrent_saves(a, b)
+        doc = self.bare_doc()
+        self.assertEqual(self.bare_lesson().live, [])
+        self.assertEqual(self.owner_of("811"), {"released"})
+        self.assertEqual(claim_mod._slot(doc, tc.sid("mid"))["status"], L.FAILED)
+        self.assertEqual(claim_mod._slot(doc, tc.sid("pm"))["status"], L.FAILED)  # B's record survived A's merge
+        # C claims next, sends once and saves: a newer claim on GitHub.
+        c = self.runner("c", "813", "pm", lesson=tc.LESSON)
+        _, exc_c = self.run_slot(c)
+        self.assertIsNone(exc_c)
+        self.save(c)
+        self.assertEqual(self.owner_of("813"), {"published"})
+        # A stale cleanup arrives after the newer claim (a retried or late save of A's and B's old copies, together):
+        # it merges into a tip that holds C's claim and must neither release C nor drop anything of C's.
+        before = self.bare_lesson()
+        self.concurrent_saves(a, b)
+        lesson = self.bare_lesson()
+        self.assertEqual((lesson.state, lesson.seq, lesson.message_id), (before.state, before.seq, before.message_id))
+        self.assertEqual((lesson.state, lesson.seq), ("published", 2))
+        self.assertEqual(json.loads(lesson.owner)[:2], [tc.sid("pm"), "813"])
+        self.assertEqual(self.owner_of("813"), {"published"})  # never released by A's or B's cleanup
+        self.assertEqual(self.owner_of("811"), {"released"})
+        self.assertEqual(len(self.channel()), 1)               # exactly one send in the whole scenario
+        self.assert_clean()
 
 
 class SameSecondRealGit(unittest.TestCase):

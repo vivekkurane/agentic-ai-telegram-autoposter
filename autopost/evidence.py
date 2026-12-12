@@ -188,6 +188,10 @@ class _Scan:
                 stack.extend((x, d + 1, c) for x in v)
             elif isinstance(v, str):
                 self.scan_string(v, nest, d, c)
+            elif not (v is None or isinstance(v, (bool, int, float))):
+                # Audit L2: only JSON values can come from a loaded ledger. Anything else (a set, a tuple, bytes) is
+                # not walked, so it is never reported as evidence-free (C-47).
+                raise _Limit(f"unexpected value type ({type(v).__name__})")
 
     def findings(self, incomplete: str) -> Findings:
         return Findings(
@@ -226,7 +230,10 @@ _CACHE: dict = {}
 
 def scan(item: Any) -> Findings:
     """F(m): a function of the stored item only (exact string for Path R; value for Path E)."""
-    key = (isinstance(item, str), canon(item))
+    try:
+        key = (isinstance(item, str), canon(item))
+    except Exception as exc:  # audit L2: a value the cache key cannot encode is incomplete, never an exception (C-47)
+        return _Scan().findings(f"unexpected failure ({type(exc).__name__})")
     found = _CACHE.get(key)
     if found is None:
         if len(_CACHE) > 4096:
