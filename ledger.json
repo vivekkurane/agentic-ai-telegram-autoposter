@@ -136,5 +136,20 @@
     "checkpoint": true,
     "send_started": "2026-12-12T13:54:22+05:30",
     "message_id": 47
+  },
+  {
+    "slot_id": "2026-12-13-1000-IST",
+    "date": "2026-12-13",
+    "slot": "am",
+    "attempts": 1,
+    "pillar": "cheatsheet",
+    "status": "publishing",
+    "trigger": "manual",
+    "run_id": "49013339080",
+    "started_at": "2026-12-13T00:32:52+05:30",
+    "updated_at": "2026-12-13T00:33:54+05:30",
+    "rev": 3,
+    "headline": "Cheat sheet: agent control, evals, MCP, loops",
+    "checkpoint": true
   }
 ]
