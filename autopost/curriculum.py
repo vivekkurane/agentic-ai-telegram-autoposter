@@ -36,6 +36,9 @@ DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sun
 RECAP_PILLARS = frozenset({"cheatsheet", "interview", "studynotes", "poll"})
 REPORT_WINDOWS = (7, 30)
 REPEAT_MIN_POSTS = 2  # a subtopic with this many published posts in one window is shown as repeated
+REPEAT_MIN_BY_WINDOW = {7: REPEAT_MIN_POSTS, 30: 4}  # review m7: 2 is noisy over 30 days (P1.2b)
+SATURATION_DAYS = 7  # P1.2b: a subtopic with SATURATION_MIN_NEW or more new (non-recap) posts in this window is saturated
+SATURATION_MIN_NEW = 2
 NEW_POSTS_PER_WEEK = 2  # proposed limit: more new (non-recap) posts than this on one subtopic in 7 days is too many
 MAX_TOPIC_LINES = 15
 
@@ -671,6 +674,26 @@ def repeats(curriculum: Curriculum, history: list[dict], now: datetime, days: in
     return sorted(found, key=lambda c: (-c.published, -c.new, c.subtopic))
 
 
+def saturated(curriculum: Curriculum, history: list[dict], now: datetime) -> list[TopicCount]:
+    """P1.2b: subtopics with 2 or more published non-recap posts (lesson and build posts included) in 7 days.
+
+    News and tool posts are asked to avoid them. Recaps revise on purpose, so they never count here.
+    """
+    found = [c for c in topic_counts(curriculum, history, now, SATURATION_DAYS).values() if c.new >= SATURATION_MIN_NEW]
+    return sorted(found, key=lambda c: (-c.new, c.subtopic))
+
+
+def matching(curriculum: Curriculum, subtopic_ids: Iterable[str], texts: Iterable[str]) -> list[str]:
+    """Which of the given subtopics a draft's texts match, by the same keyword rules as the report."""
+    pieces = [t for t in texts if isinstance(t, str) and t.strip()]
+    hits = []
+    for sid in subtopic_ids:
+        subtopic = curriculum.subtopics.get(sid)
+        if subtopic and any(all(p.search(piece) for p in patterns) for patterns in subtopic.patterns for piece in pieces):
+            hits.append(sid)
+    return hits
+
+
 def untagged(curriculum: Curriculum, history: list[dict], now: datetime, days: int) -> int:
     """Published posts in the window that match no subtopic (a sign the keywords need tuning)."""
     return sum(
@@ -817,9 +840,10 @@ def report(curriculum: Curriculum, history: list[dict], now: datetime | None = N
         loose = untagged(curriculum, history, now, days)
         if loose:
             lines.append(f"  {loose} published post(s) matched no subtopic")
-        found = repeats(curriculum, history, now, days)
+        threshold = REPEAT_MIN_BY_WINDOW.get(days, REPEAT_MIN_POSTS)
+        found = repeats(curriculum, history, now, days, threshold)
         if found:
-            lines.append(f"  Repeated ({REPEAT_MIN_POSTS}+ published posts on one subtopic):")
+            lines.append(f"  Repeated ({threshold}+ published posts on one subtopic):")
             for count in found:
                 note = ""
                 if days == 7 and count.new > NEW_POSTS_PER_WEEK:

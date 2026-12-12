@@ -4,6 +4,7 @@ import logging
 import re
 from dataclasses import dataclass, replace
 from datetime import datetime
+from typing import Callable, Sequence
 
 import anthropic
 
@@ -199,7 +200,18 @@ def _format_sources(sources: list[Source]) -> str:
     return "\n\n".join(blocks)
 
 
-def build_user_prompt(pillar: Pillar, sources: list[Source], history: list[dict], now: datetime) -> str:
+def avoid_block(avoid: Sequence[str]) -> str:
+    """P1.2b: subtopics already covered 2+ times this week by new posts, for news and tool posts to steer away from."""
+    if not avoid:
+        return ""
+    return (
+        "\n\nAVOID THESE SUBTOPICS THIS WEEK (each already has 2+ posts in the last 7 days; choose a source about "
+        "something else):\n" + "\n".join(f"- {line}" for line in avoid)
+    )
+
+
+def build_user_prompt(pillar: Pillar, sources: list[Source], history: list[dict], now: datetime,
+                      avoid: Sequence[str] = ()) -> str:
     today = to_ist(now).strftime("%A, %d %B %Y")
     previous = []
     for entry in history[-history_mod.HISTORY_LIMIT:]:
@@ -221,7 +233,7 @@ TASK: {pillar.angle}
 {spec}
 
 ALREADY PUBLISHED (do not repeat these topics or links):
-{already}
+{already}{avoid_block(avoid)}
 
 RESEARCH MATERIAL:
 {_format_sources(sources)}"""
@@ -257,12 +269,17 @@ def draft_post(
     sources: list[Source],
     history: list[dict],
     now: datetime,
+    avoid: Sequence[str] = (),
+    avoid_hits: Callable[[list[str]], list[str]] | None = None,
 ) -> Draft:
+    """`avoid` lists saturated subtopics for the prompt; `avoid_hits` names the ones a draft still touches. A hit is a
+    soft issue: the draft is redrafted within the usual attempts and, if it still hits, reaches the admin with a
+    warning. It never blocks a post (P1.2 rev 1 §5)."""
     seen = history_mod.seen_urls(history)
     allowed = allowed_urls(sources)
     source_text = _source_text(sources)
     system = build_system_prompt(handle)
-    messages: list[dict] = [{"role": "user", "content": build_user_prompt(pillar, sources, history, now)}]
+    messages: list[dict] = [{"role": "user", "content": build_user_prompt(pillar, sources, history, now, avoid)}]
 
     caption, spec, result = "", None, Validation()
     for attempt in range(1, MAX_ATTEMPTS + 1):
@@ -278,6 +295,13 @@ def draft_post(
             caption = build_caption(spec, pillar, handle)
             result = validate_post(caption, pillar, seen, allowed)
             result.soft.extend(spec_issues(spec, pillar, source_text))
+            if avoid_hits is not None:
+                hit = avoid_hits(draft_texts(result.headline, spec))
+                if hit:
+                    result.soft.append(
+                        "This draft is about " + ", ".join(hit) + ", a subtopic to avoid this week (2+ posts in the "
+                        "last 7 days). Pick a source about a different subtopic."
+                    )
         except ValueError as exc:  # includes json.JSONDecodeError
             spec, caption, unusable = None, "", True
             result = Validation(hard=[f"Reply was not a usable post ({exc})."])
@@ -309,6 +333,12 @@ def draft_post(
         raise DraftError("Draft failed validation: " + " | ".join(result.hard))
     log.warning("Publishing with unresolved style issues: %s", " | ".join(result.soft))
     return _finish(caption, result, spec)
+
+
+def draft_texts(headline: str, spec) -> list[str]:
+    """The parts of a draft that say what it is about: headline, key points and the try-it line."""
+    try_it = getattr(getattr(spec, "try_it", None), "text", "") or ""
+    return [headline or "", *getattr(spec, "notes", ()), try_it]
 
 
 def _finish(caption: str, result: Validation, spec) -> Draft:

@@ -17,7 +17,7 @@ import anthropic
 from autopost import growth
 from autopost import history as history_mod
 from autopost import claim as claim_mod
-from autopost import curriculum, instagram, ledger, ledgerdoc, lessondraft, lessonrec, lessons, notes_page, resolve, sharing, starthere
+from autopost import curriculum, instagram, ledger, ledgerdoc, lessondraft, lessonrec, lessons, notes_page, practice, resolve, sharing, starthere
 from autopost.affiliates import DEFAULT_PATH as DEFAULT_AFFILIATES_PATH
 from autopost.affiliates import load_affiliates, with_affiliate
 from autopost.alerts import notify_failure
@@ -182,7 +182,8 @@ def _record(
         entry["message_id"] = message_id  # the post's place in the channel: t.me/<channel>/<message_id>
     if tracker is not None:
         entry["entry_id"] = entry_id(tracker, status)
-    for name in ("lesson_id", "series", "part", "track", "level", "subtopics", "project_notes", "page_url", "reused_urls"):
+    for name in ("lesson_id", "series", "part", "track", "level", "subtopics", "project_notes", "page_url", "reused_urls",
+                 "covers", "theme"):  # covers/theme: PRACTICE recaps (P1.2b)
         value = getattr(draft, name, None)
         if value not in (None, "", ()):
             entry[name] = list(value) if isinstance(value, tuple) else value
@@ -201,11 +202,12 @@ def _record(
     history.append(entry)
 
 
-def _resolve_pillar(pillar: Pillar, history: list[dict], now: datetime) -> Pillar:
-    """Albums (cheat sheet, interview prep, study notes) are built from lessons; with too few, another pillar runs."""
+def _resolve_pillar(pillar: Pillar, history: list[dict], now: datetime, practice_ctx: practice.Context | None = None) -> Pillar:
+    """Albums (cheat sheet, interview prep, study notes) are built from lessons; with too few, another pillar runs.
+    Lesson entries count only when PRACTICE may link them (confirmed published, known, recent: P1.2b)."""
     if pillar.is_album:
         kind = KINDS[pillar.key]
-        lessons = len(week_lessons(history, now, kind.lookback))
+        lessons = len(week_lessons(practice.recap_history(history, practice_ctx), now, kind.lookback))
         if lessons < kind.min_lessons:
             fallback = PILLARS[kind.fallback]
             log.warning("Only %d lessons (need %d); posting %s instead of %s.", lessons, kind.min_lessons, fallback.name, pillar.name)
@@ -336,7 +338,8 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
 
     client = anthropic.Anthropic(api_key=config.anthropic_api_key)
 
-    pillar = _resolve_pillar(pillar, history, now)
+    recap_ctx = _practice_context(history, tracker, now) if (pillar.is_album or pillar.is_poll) else None
+    pillar = _resolve_pillar(pillar, history, now, recap_ctx)
     if tracker is not None:  # S7: every real run reports lesson-claim conflicts nobody has been told about yet
         _alert_conflicts(config, tracker)
     lesson_ctx = None
@@ -352,6 +355,7 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
             os.getenv("SUBSCRIBERS_PATH", "").strip() or growth.DEFAULT_PATH, now, slot, pillar.key,
         )
 
+    avoidance: Avoidance | None = None  # set for news and tool posts when a subtopic is saturated (P1.2b)
     if lesson_ctx is not None and lesson_ctx.lesson is not None:
         def make_draft(extra_history: list[dict]):  # Regenerate drafts the same lesson again
             draft = lessondraft.draft_lesson(
@@ -366,17 +370,18 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
     elif pillar.is_poll:
         # Polls need no web research: Claude writes one from the week's published posts.
         def make_draft(extra_history: list[dict]) -> Draft | PollDraft:
-            return draft_poll(client, model=config.model, history=history + extra_history, now=now)
+            return draft_poll(client, model=config.model, history=history + extra_history, now=now, practice_ctx=recap_ctx)
 
     elif pillar.is_album:
         # The cheat sheet recaps the week's own lessons, so it needs no web research either.
         def make_draft(extra_history: list[dict]) -> Draft | PollDraft | CheatSheetDraft:
             return draft_cheatsheet(
                 client, model=config.model, handle=config.channel_handle, pillar=pillar,
-                history=history + extra_history, now=now,
+                history=history + extra_history, now=now, practice_ctx=recap_ctx,
             )
 
     else:
+        avoidance = _avoidance(history, now) if pillar.key in AVOIDING_PILLARS else None
         sources = gather_sources(config.tavily_api_keys, pillar, seen)
         if not sources:
             raise RunFailed("No unseen research results found.")
@@ -393,6 +398,8 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
                 sources=sources,
                 history=history + extra_history,
                 now=now,
+                # Only when a subtopic is saturated, so an ordinary post is drafted exactly as before P1.2b.
+                **({"avoid": avoidance.prompt_lines, "avoid_hits": avoidance.hits} if avoidance else {}),
             )
             if not dry_run:  # a dry run publishes nothing, and a Telegraph page is public
                 draft = with_notes_page(draft, config.channel_handle)
@@ -432,6 +439,8 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
         if notes_page:
             print(f"Notes page ready ({notes_page.words} words, {len(notes_page.sections)} sections): {notes_page.title}")
             print("(Not published in a dry run; a real run adds the 'Read the full notes' link.)")
+        for note in _draft_notes(draft, avoidance):
+            print(note)
         return 0
 
     tg = Telegram(config.telegram_bot_token)
@@ -440,11 +449,13 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
         def regenerate(rejected: list) -> Draft | PollDraft:
             new = make_draft([{"headline": d.headline, "urls": d.urls, "pillar": pillar.key} for d in rejected])
             _send_lesson_page_preview(tg, config, new)
+            _send_draft_notes(tg, config, new, avoidance)
             return new
 
         if tracker:
             tracker.mark(ledger.AWAITING, pillar=pillar.key, headline=draft.headline, lesson_id=getattr(draft, "lesson_id", None))
         _send_lesson_page_preview(tg, config, draft)
+        _send_draft_notes(tg, config, draft, avoidance)
         decision, draft = review(
             tg,
             config.admin_chat_id,
@@ -511,6 +522,87 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
     if to_ist(now).weekday() == 6 and slot == "am" and config.admin_chat_id and not _is_off(os.getenv("SHARING_KIT")):
         _send_sharing_kit(client, tg, config, history, now)  # once a week, with the cheat sheet
     return 0
+
+
+# P1.2b: news and tool posts steer away from saturated subtopics (P1.2 rev 1 §5).
+# Roundup interpretation: rev 1 is contradictory. Its §2 drafter row and its §5 avoidance row list "repos, workflows,
+# research, roundup", but its specific §5 row says "Roundup | Exempt from avoidance (it is a news digest), but counted".
+# The specific row wins (owner decision, 2026-12-12): the roundup gets no avoidance list, yet its published posts
+# still count towards saturation like any other non-recap post.
+AVOIDING_PILLARS = frozenset({"repos", "workflows", "research"})
+
+
+@dataclass(frozen=True)
+class Avoidance:
+    cur: curriculum.Curriculum
+    topics: tuple[curriculum.TopicCount, ...]  # each saturated subtopic
+
+    @property
+    def prompt_lines(self) -> tuple[str, ...]:
+        return tuple(f"{self.cur.subtopics[t.subtopic].name} ({t.new} posts)" for t in self.topics)
+
+    def hits(self, texts: list[str]) -> list[str]:
+        """Names of the saturated subtopics these texts touch. Advisory: on any error, none."""
+        try:
+            ids = curriculum.matching(self.cur, [t.subtopic for t in self.topics], [t for t in texts if isinstance(t, str)])
+            return [self.cur.subtopics[i].name for i in ids]
+        except Exception as exc:
+            log.warning("Could not check the draft against saturated subtopics (%s).", exc)
+            return []
+
+
+def _avoidance(history: list[dict], now: datetime) -> Avoidance | None:
+    """Saturated subtopics for this news or tool post. Best effort: without the curriculum nothing is avoided."""
+    try:
+        cur = load_curriculum()
+        topics = tuple(curriculum.saturated(cur, history, now))
+    except Exception as exc:  # advisory only: a bad curriculum or history entry must never stop a post
+        log.warning("Subtopic avoidance is off for this post (%s: %s).", type(exc).__name__, exc)
+        return None
+    if topics:
+        log.info("Saturated subtopics this week: %s", ", ".join(f"{t.subtopic} ({t.new})" for t in topics))
+    return Avoidance(cur, topics) if topics else None
+
+
+def _practice_context(history: list[dict], tracker: ledger.Tracker | None, now: datetime) -> practice.Context | None:
+    """What PRACTICE needs for a recap. Without it a recap uses no lesson entry at all (never an unconfirmed one)."""
+    try:
+        return practice.build(load_curriculum(), history, _ledger_records(tracker), now)
+    except Exception as exc:  # fail closed for lessons (none are used), never for the recap itself
+        log.warning("This recap links no lessons: the curriculum, ledger or history could not be read (%s: %s).",
+                    type(exc).__name__, exc)
+        return None
+
+
+def _draft_notes(draft, avoidance: Avoidance | None) -> list[str]:
+    """Lines for the admin (and the dry-run output): the lessons a recap covers, and saturated subtopics it touches."""
+    notes = []
+    covers = tuple(getattr(draft, "covers", ()) or ())
+    if covers:
+        line = "📚 Practice: covers " + ", ".join(covers)
+        if getattr(draft, "theme", ""):
+            line += f" (main theme {draft.theme})"
+        notes.append(line)
+    if avoidance is not None:
+        texts = [getattr(draft, "headline", ""), *getattr(draft, "notes", ()), getattr(draft, "try_it", "")]
+        hit = avoidance.hits(texts)
+        if hit:
+            notes.append(
+                "⚠️ This draft is about " + ", ".join(hit)
+                + f", already covered {curriculum.SATURATION_MIN_NEW}+ times in {curriculum.SATURATION_DAYS} days."
+            )
+    return notes
+
+
+def _send_draft_notes(tg, config: Config, draft, avoidance: Avoidance | None) -> None:
+    """Best effort, to the admin chat only, before the draft's preview."""
+    notes = _draft_notes(draft, avoidance)
+    if not notes or not config.admin_chat_id:
+        return
+    try:
+        tg.send_message(config.admin_chat_id, html.escape("\n".join(notes), quote=False))
+    except PublishError as exc:
+        log.warning("Could not send the draft notes to the admin: %s", exc)
 
 
 @dataclass(frozen=True)

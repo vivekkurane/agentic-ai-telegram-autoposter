@@ -24,11 +24,20 @@ def load_history(path: str) -> list[dict]:
     return data
 
 
+def kept_forever(entry: dict) -> bool:
+    """Lesson entries (lesson progress) and published recaps with a main theme (a lesson is the theme of one set of
+    each kind, ever: P1.2b) are never trimmed. A skipped themed recap counts for nothing, so it is trimmed as usual."""
+    if entry.get("lesson_id"):
+        return True
+    theme = entry.get("theme")
+    return isinstance(theme, str) and bool(theme) and entry.get("status") == "published"
+
+
 def trimmed(entries: list[dict]) -> list[dict]:
-    """The newest HISTORY_LIMIT entries without a lesson; lesson entries are never dropped (lesson progress)."""
-    plain = [i for i, e in enumerate(entries) if not e.get("lesson_id")]
+    """The newest HISTORY_LIMIT other entries; lesson entries and themed recaps are never dropped."""
+    plain = [i for i, e in enumerate(entries) if not kept_forever(e)]
     keep = set(plain[-HISTORY_LIMIT:])
-    return [e for i, e in enumerate(entries) if e.get("lesson_id") or i in keep]
+    return [e for i, e in enumerate(entries) if kept_forever(e) or i in keep]
 
 
 def save_history(path: str, entries: list[dict]) -> None:

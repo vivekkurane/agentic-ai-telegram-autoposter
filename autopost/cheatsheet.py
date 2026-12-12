@@ -7,7 +7,7 @@ from __future__ import annotations
 import html
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from .caption import MAX_HASHTAGS, NUMBER_EMOJI, normalize_hashtags
@@ -17,6 +17,7 @@ from .icons import ICON_NAMES
 from .jsonutil import extract_json
 from .notespdf import build_pdf, pdf_filename
 from .pillars import Pillar, to_ist
+from . import practice
 from .poll import recent_posts
 from .validate import CAPTION_MAX_CHARS, HEADLINE_MAX_WORDS, check_markup, footer_for, visible_length
 
@@ -119,6 +120,8 @@ class CheatSheetDraft:
     images: tuple[bytes, ...] = ()
     pdf: bytes | None = None  # the same cards as a downloadable PDF, sent right after the album
     pdf_name: str = ""
+    covers: tuple[str, ...] = ()  # PRACTICE: the published curriculum lessons this set uses (P1.2b)
+    theme: str = ""  # study notes and interview prep: the lesson the set is mainly about, if any
 
     # Same shape as drafter.Draft, so history, approval and publishing treat all drafts alike.
     @property
@@ -162,17 +165,17 @@ def previous_headlines(history: list[dict], key: str) -> list[str]:
     return [e["headline"] for e in history if e.get("pillar") == key and e.get("headline")][-MAX_PREVIOUS:]
 
 
-def build_user_prompt(lessons: list[dict], now: datetime, previous: list[str] | tuple[str, ...] = ()) -> str:
+def build_user_prompt(lessons: list[dict], now: datetime, previous: list[str] | tuple[str, ...] = (), extra: str = "") -> str:
     lines = []
     for entry in lessons:
-        line = f"- {entry['headline']}: " + " | ".join(entry["notes"])
+        line = f"- {practice.entry_label(entry)}{entry['headline']}: " + " | ".join(entry["notes"])
         if entry.get("try_it"):
             line += f" | Try it: {entry['try_it']}"
         lines.append(line)
     prompt = f"Today is {to_ist(now).strftime('%A, %d %B %Y')}.\n\nTHIS WEEK'S LESSONS:\n" + "\n".join(lines)
     if previous:
         prompt += "\n\nALREADY POSTED (cover something different):\n" + "\n".join(f"- {h}" for h in previous)
-    return prompt
+    return prompt + extra
 
 
 @dataclass(frozen=True)
@@ -184,6 +187,10 @@ class Spec:
     card_issues: tuple[str, ...]
     hashtags: tuple[str, ...]
     hashtag_count: int
+    covers: tuple[str, ...] = ()
+    theme: str = ""
+    challenge: practice.Challenge | None = None
+    practice_error: str = ""  # a malformed covers/theme/challenge; it matters only when lessons are linked
 
 
 def parse_cheatsheet(raw: str) -> Spec:
@@ -205,14 +212,27 @@ def parse_cheatsheet(raw: str) -> Spec:
     if not (1 <= len(emoji) <= 8) or any(c.isalnum() or c in "<>&" for c in emoji) or emoji.startswith("📚"):
         emoji = "🧠"
     tags, count = normalize_hashtags(data.get("hashtags"))
-    return Spec(emoji, headline, intro, tuple(cards[:MAX_CARDS]), tuple(issues), tuple(tags), count)
+    try:
+        covers, theme = tuple(practice.parse_covers(data)), practice.parse_theme(data)
+        challenge, practice_error = practice.parse_challenge(data), ""
+    except ValueError as exc:
+        covers, theme, challenge, practice_error = (), "", None, str(exc)
+    return Spec(
+        emoji, headline, intro, tuple(cards[:MAX_CARDS]), tuple(issues), tuple(tags), count,
+        covers, theme, challenge, practice_error,
+    )
 
 
-def build_caption(spec: Spec, pillar: Pillar, handle: str) -> str:
+def build_caption(spec: Spec, pillar: Pillar, handle: str, built_from: str = "") -> str:
+    """`built_from`: the PRACTICE line naming and linking the covered lessons (built by practice.built_from from the
+    curriculum and verified message IDs, never by the model); '' leaves the caption exactly as before P1.2b."""
     e = lambda s: html.escape(s, quote=False)  # noqa: E731
     # The headline already says "Cheat sheet", so there is no separate category line as on other posts.
     kind = KINDS.get(pillar.key, KINDS["cheatsheet"])
-    parts = [f"{spec.emoji} <b>{e(spec.headline)}</b>", "", e(spec.intro), "", kind.contents]
+    parts = [f"{spec.emoji} <b>{e(spec.headline)}</b>", "", e(spec.intro)]
+    if built_from:
+        parts += [built_from]
+    parts += ["", kind.contents]
     parts += [f"{number} {e(card.title)}" for number, card in zip(NUMBER_EMOJI, spec.cards)]
     parts += ["", kind.swipe]
     if spec.hashtags:
@@ -249,16 +269,22 @@ def check(spec: Spec, caption: str, lesson_text: str, good: tuple[int, int] = GO
 
 
 def draft_cheatsheet(
-    client, *, model: str, handle: str, pillar: Pillar, history: list[dict], now: datetime
+    client, *, model: str, handle: str, pillar: Pillar, history: list[dict], now: datetime,
+    practice_ctx: practice.Context | None = None,
 ) -> CheatSheetDraft:
+    """PRACTICE (P1.2b): lesson entries are used only when they are confirmed published, known and recent; the set
+    records the lessons it covers, and study notes that cover lessons end with a practice challenge."""
     kind = KINDS.get(pillar.key, KINDS["cheatsheet"])
-    lessons = week_lessons(history, now, kind.lookback)
+    lessons = week_lessons(practice.recap_history(history, practice_ctx), now, kind.lookback)
     if len(lessons) < kind.min_lessons:
         raise DraftError(f"Only {len(lessons)} lessons lately; {pillar.name} needs {kind.min_lessons}.")
+    linked = practice.linked_lessons(practice_ctx, lessons)
     lesson_text = _compact(" ".join(" ".join([e["headline"], *e["notes"], e.get("try_it", "")]) for e in lessons))
-    messages: list[dict] = [
-        {"role": "user", "content": build_user_prompt(lessons, now, previous_headlines(history, pillar.key))}
-    ]
+    messages: list[dict] = [{
+        "role": "user",
+        "content": build_user_prompt(lessons, now, previous_headlines(history, pillar.key),
+                                     practice.prompt_block(practice_ctx, pillar.key, linked)),
+    }]
 
     spec, caption, hard, soft = None, "", [], []
     for attempt in range(1, MAX_ATTEMPTS + 1):
@@ -271,8 +297,11 @@ def draft_cheatsheet(
         unusable = False
         try:
             spec = parse_cheatsheet(raw)
-            caption = build_caption(spec, pillar, handle)
+            spec, link_hard, link_soft = _with_practice(spec, practice_ctx, pillar.key, linked, kind.cards[1])
+            lines_from = "" if link_hard else practice.built_from(practice_ctx, linked, list(spec.covers), handle)
+            caption = build_caption(spec, pillar, handle, lines_from)
             hard, soft = check(spec, caption, lesson_text, kind.cards)
+            hard, soft = hard + link_hard, soft + link_soft
         except ValueError as exc:
             spec, caption, soft, unusable = None, "", [], True
             hard = [f"Reply was not usable ({exc})."]
@@ -298,10 +327,35 @@ def draft_cheatsheet(
                     "content": "Fix these problems and reply with the complete corrected JSON only:\n- " + "\n- ".join(issues),
                 })
 
-    if hard or spec is None:
+    if hard or spec is None:  # practice issues included: the slot fails as for any other hard issue (no fallback)
         raise DraftError("Cheat sheet failed validation: " + " | ".join(hard))
     log.warning("Publishing the cheat sheet with unresolved style issues: %s", " | ".join(soft))
     return _finish(spec, caption, handle, pillar)
+
+
+def _plain(spec: Spec) -> Spec:
+    """The set without any practice field: exactly what it was before P1.2b."""
+    return replace(spec, covers=(), theme="", challenge=None, practice_error="")
+
+
+def _with_practice(spec: Spec, ctx: practice.Context | None, pillar_key: str, linked: list,
+                   max_cards: int = MAX_CARDS) -> tuple[Spec, list[str], list[str]]:
+    """Checks `covers`, `theme` and the challenge; a valid challenge becomes the last card (within `max_cards`).
+
+    With no linked lesson (no context, or none published in the window) the practice fields are ignored, so the
+    set is drafted and checked exactly as before P1.2b.
+    """
+    if not linked or ctx is None:
+        return _plain(spec), [], []
+    if spec.practice_error:
+        return _plain(spec), [f"{spec.practice_error}."], []
+    hard, soft = practice.check_links(ctx, pillar_key, linked, list(spec.covers), spec.theme)
+    ch_hard, ch_soft = practice.check_challenge(ctx, pillar_key, linked, list(spec.covers), spec.challenge, spec.theme)
+    hard, soft = hard + ch_hard, soft + ch_soft
+    if spec.challenge is not None and not hard:
+        card = practice.challenge_card(ctx, spec.challenge)
+        spec = replace(spec, cards=spec.cards[:min(max_cards, MAX_CARDS) - 1] + (card,))
+    return spec, hard, soft
 
 
 def _finish(spec: Spec, caption: str, handle: str, pillar: Pillar) -> CheatSheetDraft:
@@ -322,4 +376,4 @@ def _finish(spec: Spec, caption: str, handle: str, pillar: Pillar) -> CheatSheet
         pdf_name = pdf_filename(spec.headline)
     except Exception as exc:  # the PDF is a bonus: the album goes out without it
         log.warning("The notes PDF could not be built (%s); posting the album only.", exc)
-    return CheatSheetDraft(caption, spec.headline, spec.cards, images, pdf, pdf_name)
+    return CheatSheetDraft(caption, spec.headline, spec.cards, images, pdf, pdf_name, spec.covers, spec.theme)

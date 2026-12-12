@@ -12,9 +12,9 @@
   ],
   "categories": [
     {"id": "found", "name": "LLM foundations", "subtopics": [
-      {"id": "tokens-context", "name": "Tokens and context windows", "keywords": ["token", "tokenizer", "tokenization", "context window", "context length"]},
+      {"id": "tokens-context", "name": "Tokens and context windows", "keywords": ["tokenizer", "tokenization", "context window", "context length", "token* + context*", "token* + prompt*", "token* + llm*", "token* + agent*", "token* + model*"]},
       {"id": "next-token", "name": "Next-token prediction", "keywords": ["next-token", "next token prediction", "autoregressive"]},
-      {"id": "sampling", "name": "Sampling settings", "keywords": ["temperature", "top-p", "top_p", "sampling"]},
+      {"id": "sampling", "name": "Sampling settings", "keywords": ["temperature", "top-p", "top_p", "sampling + llm*", "sampling + token*", "sampling + model*"]},
       {"id": "embeddings", "name": "Embeddings", "keywords": ["embedding", "embedding model", "vector representation"]},
       {"id": "model-choice", "name": "Choosing a model", "keywords": ["model selection", "choosing a model", "model family", "open-weight", "frontier model"]},
       {"id": "cost-latency", "name": "Cost and latency", "keywords": ["latency", "token cost", "cost per token", "pricing", "throughput", "token usage"]},
@@ -47,24 +47,24 @@
     ]},
     {"id": "agents", "name": "Agent design", "subtopics": [
       {"id": "agent-loop", "name": "The agent loop", "keywords": ["agent loop", "agentic loop", "react loop", "step limit", "max iterations"]},
-      {"id": "planning", "name": "Planning", "keywords": ["planning", "planner", "task decomposition", "plan-and-execute"]},
+      {"id": "planning", "name": "Planning", "keywords": ["agent* + planning", "agent* + planner*", "llm* + planning", "task decomposition", "plan-and-execute"]},
       {"id": "memory", "name": "Memory", "keywords": ["agent memory", "long-term memory", "short-term memory", "memory store"]},
-      {"id": "reflection", "name": "Reflection", "keywords": ["reflection", "self-critique", "self-correction"]},
+      {"id": "reflection", "name": "Reflection", "keywords": ["agent* + reflection", "llm* + reflection", "self-critique", "self-correction"]},
       {"id": "multi-agent", "name": "Multi-agent patterns", "keywords": ["multi-agent", "supervisor agent", "handoff", "agent swarm", "subagent"]},
-      {"id": "human-in-loop", "name": "Human-in-the-loop", "keywords": ["human-in-the-loop", "human approval", "interrupt"]},
+      {"id": "human-in-loop", "name": "Human-in-the-loop", "keywords": ["human-in-the-loop", "human approval", "agent* + interrupt*", "langgraph + interrupt*"]},
       {"id": "frameworks", "name": "Agent frameworks", "keywords": ["langgraph", "crewai", "autogen", "agent sdk", "agents sdk", "llamaindex", "semantic kernel"]}
     ]},
     {"id": "eval", "name": "Evaluation and testing", "subtopics": [
       {"id": "eval-datasets", "name": "Eval datasets", "keywords": ["eval dataset", "golden dataset", "test set", "test question"]},
       {"id": "llm-judge", "name": "LLM-as-a-judge", "keywords": ["llm-as-a-judge", "llm as a judge", "llm judge", "llm-as-judge"]},
       {"id": "regression-evals", "name": "Regression evals", "keywords": ["regression eval", "regression test", "eval suite", "evals in ci"]},
-      {"id": "observability", "name": "Tracing and observability", "keywords": ["tracing", "observability", "trace", "opentelemetry", "langfuse", "langsmith"]},
+      {"id": "observability", "name": "Tracing and observability", "keywords": ["agent* + tracing", "llm* + tracing", "agent* + trace*", "llm* + trace*", "observability", "opentelemetry", "langfuse", "langsmith"]},
       {"id": "red-teaming", "name": "Red-teaming", "keywords": ["red teaming", "red-teaming", "jailbreak", "adversarial testing"]}
     ]},
     {"id": "prod", "name": "Production and LLMOps", "subtopics": [
       {"id": "streaming", "name": "Streaming", "keywords": ["streaming", "server-sent events", "stream response"]},
-      {"id": "rate-limits", "name": "Rate limits and retries", "keywords": ["rate limit", "retries", "backoff", "timeout"]},
-      {"id": "cost-control", "name": "Cost control", "keywords": ["cost control", "token budget", "spend limit", "budget"]},
+      {"id": "rate-limits", "name": "Rate limits and retries", "keywords": ["rate limit", "retries", "backoff", "api + timeout*", "llm* + timeout*", "agent* + timeout*"]},
+      {"id": "cost-control", "name": "Cost control", "keywords": ["cost control", "token budget", "spend limit", "budget + token*", "budget + llm*", "budget + agent*"]},
       {"id": "guardrails", "name": "Guardrails", "keywords": ["guardrail", "content filter", "output validation"]},
       {"id": "prompt-injection", "name": "Prompt injection", "keywords": ["prompt injection", "indirect prompt injection", "injection attack"]},
       {"id": "sandboxing", "name": "Sandboxing generated code", "keywords": ["sandbox", "sandboxing", "sandboxed", "code execution"]},
@@ -82,14 +82,14 @@
       {"id": "image-gen", "name": "Image generation", "keywords": ["image generation", "diffusion model", "text-to-image"]}
     ]},
     {"id": "career", "name": "Careers and interviews", "subtopics": [
-      {"id": "interview-questions", "name": "Interview questions", "keywords": ["interview"]},
+      {"id": "interview-questions", "name": "Interview questions", "keywords": ["interview question", "interview prep", "interview + question*"]},
       {"id": "system-design", "name": "System design", "keywords": ["system design"]},
       {"id": "take-home", "name": "Take-home and portfolio projects", "keywords": ["take-home", "portfolio project"]}
     ]},
     {"id": "news", "name": "Ecosystem and news", "subtopics": [
-      {"id": "releases", "name": "Model and tool releases", "keywords": ["model release", "new model", "benchmark", "leaderboard"]},
+      {"id": "releases", "name": "Model and tool releases", "keywords": ["model release", "new model + llm*", "new model + ai", "benchmark* + llm*", "benchmark* + ai", "leaderboard"]},
       {"id": "papers", "name": "Papers", "keywords": ["arxiv", "research paper"]},
-      {"id": "roundup", "name": "Weekly roundup", "keywords": ["top 5", "this week"]}
+      {"id": "roundup", "name": "Weekly roundup", "keywords": ["weekly roundup", "news roundup", "ai roundup", "top 5 + ai news", "week in review"]}
     ]}
   ],
   "paths": [
