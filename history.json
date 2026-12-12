@@ -529,5 +529,15 @@
     "status": "published",
     "message_id": 47,
     "entry_id": "2026-12-12-1900-IST/48950713632/1/published"
+  },
+  {
+    "date": "2026-12-13",
+    "slot": "am",
+    "pillar": "cheatsheet",
+    "headline": "Cheat sheet: agent control, evals, MCP, loops",
+    "urls": [],
+    "status": "published",
+    "message_id": 52,
+    "entry_id": "2026-12-13-1000-IST/49013339080/1/published"
   }
 ]
