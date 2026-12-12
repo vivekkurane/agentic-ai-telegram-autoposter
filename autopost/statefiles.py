@@ -11,7 +11,7 @@ import os
 import sys
 
 from . import gitops, ledgerdoc
-from .history import HISTORY_LIMIT
+from .history import HISTORY_LIMIT, kept_forever
 
 HISTORY_FILE, LEDGER_FILE, SUBSCRIBERS_FILE = "history.json", "ledger.json", "subscribers.csv"
 
@@ -42,10 +42,11 @@ def _same_post(a: dict, b: dict) -> bool:
 
 
 def trim_history(entries: list[dict]) -> list[dict]:
-    """The newest HISTORY_LIMIT entries without a lesson; entries with a `lesson_id` are never dropped (S2.6)."""
-    plain = [i for i, e in enumerate(entries) if not e.get("lesson_id")]
+    """The newest HISTORY_LIMIT other entries; entries with a `lesson_id` (S2.6) or a recap `theme` (P1.2b) are never
+    dropped."""
+    plain = [i for i, e in enumerate(entries) if not kept_forever(e)]
     keep = set(plain[-HISTORY_LIMIT:]) if HISTORY_LIMIT else set()
-    return [e for i, e in enumerate(entries) if e.get("lesson_id") or i in keep]
+    return [e for i, e in enumerate(entries) if kept_forever(e) or i in keep]
 
 
 def merge_history(theirs: list[dict], ours: list[dict]) -> list[dict]:

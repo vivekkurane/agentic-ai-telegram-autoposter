@@ -819,7 +819,7 @@ class AlbumRateLimitFlowTests(WireFlowCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def fake_cheatsheet(self, client, *, model, handle, pillar, history, now):
+    def fake_cheatsheet(self, client, *, model, handle, pillar, history, now, practice_ctx=None):
         self.assertEqual(pillar.key, "cheatsheet")
         return self.album
 

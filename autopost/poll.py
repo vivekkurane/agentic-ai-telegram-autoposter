@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from . import practice
 from .drafter import MAX_ATTEMPTS, MAX_TOKENS, DraftError, request_options
 from .jsonutil import extract_json
 from .pillars import to_ist
@@ -62,6 +63,7 @@ class PollDraft:
     kind: str = SURVEY
     correct: int | None = None  # index of the right option (quiz only)
     explanation: str = ""  # shown after a vote (quiz only)
+    covers: tuple[str, ...] = ()  # PRACTICE (quiz only): the published curriculum lessons the question tests
 
     # Same shape as drafter.Draft, so history, approval and publishing treat both alike.
     @property
@@ -103,6 +105,7 @@ def recent_posts(history: list[dict], now: datetime, days: int = LOOKBACK_DAYS) 
         for e in history
         if e.get("headline")
         and e.get("status", "published") == "published"
+        and (not e.get("lesson_id") or e.get("status") == "published")  # a lesson never counts by default (rev 2 §G)
         and e.get("pillar") not in ("poll", "cheatsheet", "interview", "studynotes")
         and e.get("date", "") >= cutoff
     ]
@@ -112,9 +115,14 @@ def week_headlines(history: list[dict], now: datetime) -> list[str]:
     return [e["headline"] for e in recent_posts(history, now)]
 
 
+def week_entries(history: list[dict], now: datetime) -> list[dict]:
+    """The week's posts that recorded what they taught."""
+    return [e for e in recent_posts(history, now) if e.get("notes")]
+
+
 def week_lessons(history: list[dict], now: datetime) -> list[tuple[str, list[str]]]:
     """(headline, key points) of the week's posts that recorded what they taught."""
-    return [(e["headline"], list(e["notes"])) for e in recent_posts(history, now) if e.get("notes")]
+    return [(e["headline"], list(e["notes"])) for e in week_entries(history, now)]
 
 
 def past_questions(history: list[dict]) -> list[str]:
@@ -130,12 +138,14 @@ def choose_kind(history: list[dict], now: datetime) -> str:
     return wanted
 
 
-def build_user_prompt(history: list[dict], now: datetime, kind: str = SURVEY) -> str:
+def build_user_prompt(history: list[dict], now: datetime, kind: str = SURVEY, extra: str = "") -> str:
     asked = past_questions(history)
     asked_block = "\n".join(f"- {q}" for q in asked) or "(none yet)"
     if kind == QUIZ:
-        lessons = "\n".join(f"- {headline}: " + " | ".join(notes) for headline, notes in week_lessons(history, now))
-        material = f"THIS WEEK'S LESSONS:\n{lessons}"
+        lessons = "\n".join(
+            f"- {practice.entry_label(e)}{e['headline']}: " + " | ".join(e["notes"]) for e in week_entries(history, now)
+        )
+        material = f"THIS WEEK'S LESSONS:\n{lessons}{extra}"
     else:
         posts = "\n".join(f"- {h}" for h in week_headlines(history, now))
         material = f"THIS WEEK'S POSTS:\n{posts or '(no posts this week; pick a general agentic-AI tooling topic)'}"
@@ -233,13 +243,17 @@ def draft_poll(
     now: datetime,
     kind: str | None = None,
     rng: random.Random | None = None,
+    practice_ctx: practice.Context | None = None,
 ) -> PollDraft:
+    """PRACTICE (P1.2b): a quiz uses only confirmed published lessons and records the ones it tests in `covers`."""
+    history = practice.recap_history(history, practice_ctx)
     kind = kind or choose_kind(history, now)
     asked = {_norm(q) for q in past_questions(history)}
     system = QUIZ_PROMPT if kind == QUIZ else SURVEY_PROMPT
-    messages: list[dict] = [{"role": "user", "content": build_user_prompt(history, now, kind)}]
+    linked = practice.linked_lessons(practice_ctx, week_entries(history, now)) if kind == QUIZ else []
+    messages: list[dict] = [{"role": "user", "content": build_user_prompt(history, now, kind, practice.quiz_block(linked))}]
 
-    question, options, correct, explanation = "", (), None, ""
+    question, options, correct, explanation, covers = "", (), None, "", []
     hard: list[str] = []
     soft: list[str] = []
     for attempt in range(1, MAX_ATTEMPTS + 1):
@@ -256,8 +270,21 @@ def draft_poll(
             else:
                 question, options = parse_poll(raw)
             hard, soft = validate_poll(question, options, asked, kind=kind, correct=correct, explanation=explanation)
+            covers = []
+            if linked:  # with no linked lesson the quiz is drafted and checked exactly as before P1.2b
+                link_hard: list[str] = []
+                link_soft: list[str] = []
+                try:
+                    covers = practice.parse_covers(extract_json(raw))
+                except ValueError as exc:
+                    link_hard = [f"{exc}."]
+                else:
+                    link_hard, link_soft = practice.check_links(practice_ctx, "poll", linked, covers)
+                    if not covers:
+                        link_soft.append("Test one of this week's curriculum lessons and list it in covers.")
+                hard, soft = hard + link_hard, soft + link_soft
         except ValueError as exc:  # includes json.JSONDecodeError
-            question, options, correct, explanation, soft, unparsable = "", (), None, "", [], True
+            question, options, correct, explanation, covers, soft, unparsable = "", (), None, "", [], [], True
             hard = [f"Reply was not valid JSON in the required shape ({exc})."]
         if truncated:
             hard.append("Reply was cut off at the token limit.")
@@ -265,7 +292,7 @@ def draft_poll(
         issues = hard + soft
         if not issues:
             log.info("%s accepted on attempt %d", kind.capitalize(), attempt)
-            return _finish(kind, question, options, correct, explanation, rng)
+            return _finish(kind, question, options, correct, explanation, rng, covers)
 
         log.warning(
             "%s attempt %d issues: %s (stop_reason=%s, reply starts: %r)",
@@ -281,14 +308,14 @@ def draft_poll(
                     "content": "Fix these problems and output the complete corrected JSON only:\n- " + "\n- ".join(issues),
                 })
 
-    if hard:
+    if hard:  # a covers issue included: the slot fails as for any other hard issue (no fallback)
         raise DraftError(f"{kind.capitalize()} failed validation: " + " | ".join(hard))
     log.warning("Publishing %s with unresolved style issues: %s", kind, " | ".join(soft))
-    return _finish(kind, question, options, correct, explanation, rng)
+    return _finish(kind, question, options, correct, explanation, rng, covers)
 
 
-def _finish(kind, question, options, correct, explanation, rng) -> PollDraft:
+def _finish(kind, question, options, correct, explanation, rng, covers=()) -> PollDraft:
     if kind == QUIZ:
         options, correct = shuffled(options, correct, rng or random.Random())
-        return PollDraft(question, options, QUIZ, correct, explanation)
+        return PollDraft(question, options, QUIZ, correct, explanation, tuple(covers))
     return PollDraft(question, options)
