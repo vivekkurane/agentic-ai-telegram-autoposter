@@ -9,21 +9,24 @@ import signal
 import sys
 import time
 import traceback
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
 import anthropic
 
 from autopost import growth
 from autopost import history as history_mod
-from autopost import curriculum, instagram, ledger, sharing, starthere
+from autopost import claim as claim_mod
+from autopost import curriculum, instagram, ledger, ledgerdoc, lessondraft, lessonrec, lessons, notes_page, resolve, sharing, starthere
 from autopost.affiliates import DEFAULT_PATH as DEFAULT_AFFILIATES_PATH
 from autopost.affiliates import load_affiliates, with_affiliate
 from autopost.alerts import notify_failure
 from autopost.approval import Decision, review
 from autopost.cheatsheet import KINDS, CheatSheetDraft, draft_cheatsheet, week_lessons
 from autopost.card import card_to_dict
-from autopost.config import DEFAULT_HISTORY_PATH, Config, ConfigError, load_config
+from autopost.config import APPROVAL_IGNORED, DEFAULT_HISTORY_PATH, Config, ConfigError, approval_turned_off, load_config
 from autopost.svgcard import with_svg_image
+from autopost.validate import CAPTION_MAX_CHARS, visible_length
 from autopost.drafter import Draft, DraftError, draft_post, with_image, with_notes_page
 from autopost.pillars import PILLARS, SLOT_LABEL, SLOTS, Pillar, pillar_for, slot_for, to_ist
 from autopost.poll import PollDraft, draft_poll
@@ -70,7 +73,80 @@ def parse_args() -> argparse.Namespace:
         "--curriculum-report", action="store_true",
         help="Print the curriculum (series progress, repeated topics, proposed weekly plan) and exit. Reads files only.",
     )
+    lesson = parser.add_argument_group("--resolve-lesson (laptop only; writes only resolutions, acknowledgements and attributions)")
+    lesson.add_argument("--resolve-lesson", nargs="?", const="", metavar="LESSON_ID",
+                        help="Resolve or acknowledge a lesson's claim record on GitHub. Preview unless --yes.")
+    lesson.add_argument("--quarantine", action="store_true", help="With --resolve-lesson: act on the quarantine record.")
+    lesson.add_argument("--owner", help="token, unique token prefix, or token@slot_id/run_id/attempt")
+    lesson.add_argument("--published", metavar="M", help="The post is in the channel as message M (or its t.me link).")
+    lesson.add_argument("--not-published", action="store_true", help="Checked the channel: the post is not there.")
+    lesson.add_argument("--confirm-not-published", action="store_true", help="Checked the channel for a released owner.")
+    lesson.add_argument("--acknowledge-conflict", nargs="+", metavar="KEY", help="Exact open key(s), each as JSON.")
+    lesson.add_argument("--primary", metavar="M", help="With a K1 key: the message that counts.")
+    lesson.add_argument("--recover", metavar="KEY", help="Recover the evidence in a malformed item (a K4m key).")
+    lesson.add_argument("--yes", action="store_true", help="Actually write (without it: preview only).")
     return parser.parse_args()
+
+
+_RESOLVE_ONLY = ("quarantine", "owner", "published", "not_published", "confirm_not_published", "acknowledge_conflict",
+                 "primary", "recover", "yes")
+_NOT_WITH_RESOLVE = ("dry_run", "pillar", "slot", "force", "sharing_kit", "record_manual", "headline", "url", "reel",
+                     "no_send", "growth_report", "ledger_report", "curriculum_report", "start_here", "publish")
+
+
+def resolve_problem(args: argparse.Namespace) -> str:
+    """'' when the --resolve-lesson options are used correctly (or not at all)."""
+    used = lambda names: [n for n in names if getattr(args, n, None) not in (None, False, [], "")]  # noqa: E731
+    if getattr(args, "resolve_lesson", None) is None:
+        stray = used(_RESOLVE_ONLY)
+        return ("--" + stray[0].replace("_", "-") + " only works with --resolve-lesson.") if stray else ""
+    other = used(_NOT_WITH_RESOLVE)
+    return ("--resolve-lesson cannot be combined with " + ", ".join("--" + n.replace("_", "-") for n in other) + ".") if other else ""
+
+
+# Options that may never come with --start-here (D3, G30): the welcome post is fixed text and runs on its own.
+_NOT_WITH_START_HERE = (
+    "dry_run", "pillar", "slot", "force", "sharing_kit", "record_manual", "headline", "url", "reel", "no_send",
+    "growth_report", "ledger_report", "curriculum_report", "resolve_lesson",
+)
+
+
+def start_here_problem(args: argparse.Namespace, env=os.environ) -> str:
+    """'' when the arguments are allowed; otherwise why the run must stop (exit 2, nothing sent)."""
+    if getattr(args, "publish", False) and not args.start_here:
+        return "--publish only works together with --start-here."
+    if not args.start_here:
+        return ""
+    used = [name for name in _NOT_WITH_START_HERE if getattr(args, name, None) not in (None, False, [], "")]
+    if getattr(args, "reel_count", 3) != 3:
+        used.append("reel_count")
+    if used:
+        return "--start-here cannot be combined with " + ", ".join("--" + n.replace("_", "-") for n in used) + "."
+    set_env = [n for n in ("FORCE_SLOT", "FORCE_PILLAR") if env.get(n, "").strip()]
+    set_env += [n for n in ("DRY_RUN", "FORCE_EXTRA") if _truthy(env.get(n))]
+    if set_env:
+        return "--start-here cannot run with " + ", ".join(set_env) + " set."
+    return ""
+
+
+def _laptop(env=os.environ) -> bool:
+    """G34: anything but a GitHub Actions job (GITHUB_ACTIONS=true with an event name) is a laptop run."""
+    return not (env.get("GITHUB_ACTIONS", "").strip() == "true" and env.get("GITHUB_EVENT_NAME", "").strip())
+
+
+def lesson_run_problem(dry_run: bool, env=os.environ) -> str:
+    """'' when a lesson or build run may go ahead. D6, then D9; both stop before the ledger is touched."""
+    try:
+        cur = load_curriculum()
+    except (OSError, ValueError) as exc:
+        return f"Could not read the curriculum: {exc}."
+    if dry_run:
+        return ""
+    if not cur.live:
+        return "lesson posts start when the weekly plan is live."
+    if _laptop(env):
+        return "lesson posts publish only from GitHub Actions."
+    return ""
 
 
 def _optional_choice(cli_value: str | None, env_name: str, valid: set[str]) -> str | None:
@@ -82,8 +158,17 @@ def _optional_choice(cli_value: str | None, env_name: str, valid: set[str]) -> s
     return value
 
 
+def entry_id(tracker: ledger.Tracker | None, status: str) -> str:
+    """`<slot_id>/<run_id or "local">/<attempt>/<status>`: the same event always gets the same ID (S2.2)."""
+    if tracker is None:
+        return ""
+    record = tracker.record
+    return f"{record['slot_id']}/{record.get('run_id') or 'local'}/{record.get('attempts') or 0}/{status}"
+
+
 def _record(
-    history: list[dict], now: datetime, pillar: Pillar, slot: str, draft: Draft | PollDraft, status: str, message_id: int | None = None
+    history: list[dict], now: datetime, pillar: Pillar, slot: str, draft: Draft | PollDraft, status: str, message_id: int | None = None,
+    tracker: ledger.Tracker | None = None,
 ) -> None:
     entry = {
         "date": to_ist(now).date().isoformat(),
@@ -95,6 +180,12 @@ def _record(
     }
     if message_id:
         entry["message_id"] = message_id  # the post's place in the channel: t.me/<channel>/<message_id>
+    if tracker is not None:
+        entry["entry_id"] = entry_id(tracker, status)
+    for name in ("lesson_id", "series", "part", "track", "level", "subtopics", "project_notes", "page_url", "reused_urls"):
+        value = getattr(draft, name, None)
+        if value not in (None, "", ()):
+            entry[name] = list(value) if isinstance(value, tuple) else value
 
     # What the post taught, so the weekly cheat sheet and quiz can be built from it.
     if getattr(draft, "notes", ()):
@@ -130,6 +221,54 @@ def _tell_admin(config: Config, text: str, *, silent: bool = False) -> None:
         Telegram(config.telegram_bot_token).send_message(config.admin_chat_id, text, silent=silent)
     except PublishError as exc:
         log.warning("Could not send a note to the admin: %s", exc)
+
+
+def _alert_conflicts(config: Config, tracker: ledger.Tracker) -> int:
+    """S7 (rev 9 §3, C-18, B.9): open conflict keys not yet in a claim record's `alerted` go to the admin, one message
+    per lesson. Only after a successful send are the keys added to `alerted` locally; the final save persists them
+    with the union merge (no extra push). Best effort: it never changes claim state, slot state or channel sends.
+    Returns the number of messages sent."""
+    if not (config.telegram_bot_token and config.admin_chat_id):
+        return 0
+    try:
+        doc = ledgerdoc.doc_from_records(list(tracker.records))
+        v = ledgerdoc.view(doc)
+    except Exception as exc:  # noqa: BLE001 - an unreadable ledger already blocks every lesson; alerts are extra
+        log.warning("Lesson conflicts not checked (%s)", type(exc).__name__)
+        return 0
+    sent = 0
+    for lesson_id, analysis in sorted(v.analyses.items()):
+        keys = list(analysis.open) + (lessonrec.k5_alert_keys(analysis) if analysis.k5 else [])
+        new = [k for k in keys if k not in doc.lessons[lesson_id].alerted]
+        if not new:
+            continue
+        text = (f"⚠️ Lesson {html.escape(lesson_id)} is blocked by {len(new)} open conflict"
+                f"{'' if len(new) == 1 else 's'} in ledger.json:\n"
+                + "\n".join(f"<code>{html.escape(k, quote=False)}</code>" for k in new)  # copyable as-is
+                + f"\nNothing is sent for it until you check the channel and run "
+                  f"<code>python main.py --resolve-lesson {html.escape(lesson_id)} ...</code> on your laptop.")
+        try:
+            Telegram(config.telegram_bot_token).send_message(config.admin_chat_id, text)
+        except PublishError as exc:
+            log.warning("Could not send the conflict alert for %s: %s", lesson_id, exc)
+            continue  # not recorded: the next run alerts again
+        sent += 1
+        _remember_alerted(tracker, lesson_id, new)
+    if sent:
+        try:
+            ledger.save(tracker.path, tracker.records)
+        except OSError as exc:  # the next run alerts again
+            log.warning("Could not save the alerted keys: %s", exc)
+    return sent
+
+
+def _remember_alerted(tracker: ledger.Tracker, lesson_id: str, keys: list[str]) -> None:
+    """Adds the keys to this lesson's claim record (the bot's only write to `alerted`)."""
+    for record in tracker.records:
+        if (isinstance(record, dict) and record.get("kind") == "lesson_claim" and record.get("lesson_id") == lesson_id
+                and record.get("slot_id") == f"lesson:{lesson_id}" and isinstance(record.get("alerted"), list)):
+            record["alerted"] = sorted(set(record["alerted"]) | set(keys))
+            return
 
 
 def _open_slot(config: Config, now: datetime, slot: str, pillar: Pillar, force: bool) -> ledger.Tracker | None:
@@ -176,14 +315,19 @@ def _open_slot(config: Config, now: datetime, slot: str, pillar: Pillar, force: 
     return ledger.Tracker(path, records, record)
 
 
-def _review_label(slot: str, pillar: Pillar, tracker: ledger.Tracker | None, growth_note: str) -> str:
+def _review_label(slot: str, pillar: Pillar, tracker: ledger.Tracker | None, growth_note: str, lesson_note: str = "") -> str:
     label = f"{SLOT_LABEL[slot]} IST, {pillar.name}"
+    if lesson_note:
+        label += f" | {lesson_note}"
     if tracker is not None:
         label += f" | slot {tracker.slot_id}"
         delay = ledger.delay_minutes(tracker.record)
         if delay is not None and delay >= 15:
             label += f", started {delay} min late"
-    return label + (f" | {growth_note}" if growth_note else "")
+    label += f" | {growth_note}" if growth_note else ""
+    if approval_turned_off():  # G29: the admin sees that the variable is set off and ignored
+        label += f" | ⚠️ {APPROVAL_IGNORED}"
+    return label
 
 
 def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pillar, tracker: ledger.Tracker | None = None) -> int:
@@ -193,6 +337,11 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
     client = anthropic.Anthropic(api_key=config.anthropic_api_key)
 
     pillar = _resolve_pillar(pillar, history, now)
+    if tracker is not None:  # S7: every real run reports lesson-claim conflicts nobody has been told about yet
+        _alert_conflicts(config, tracker)
+    lesson_ctx = None
+    if pillar.track:  # LEARN / BUILD: the next curriculum lesson, or the track's fallback pillar
+        pillar, lesson_ctx = _choose_lesson(config, pillar, history, seen, tracker, now, dry_run)
     affiliates = load_affiliates(os.getenv("AFFILIATES_PATH", "").strip() or DEFAULT_AFFILIATES_PATH)
 
     growth_note = ""
@@ -203,7 +352,18 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
             os.getenv("SUBSCRIBERS_PATH", "").strip() or growth.DEFAULT_PATH, now, slot, pillar.key,
         )
 
-    if pillar.is_poll:
+    if lesson_ctx is not None and lesson_ctx.lesson is not None:
+        def make_draft(extra_history: list[dict]):  # Regenerate drafts the same lesson again
+            draft = lessondraft.draft_lesson(
+                client, model=config.model, handle=config.channel_handle, cur=lesson_ctx.cur, lesson=lesson_ctx.lesson,
+                material=lesson_ctx.material, seen=seen, previous=lesson_ctx.previous,
+                project_so_far=lesson_ctx.project_notes,
+            )
+            if not _is_off(os.getenv("SVG_CARDS")):
+                draft = with_svg_image(draft, pillar, config.channel_handle, client, config.model)
+            return with_image(draft, pillar, config.channel_handle)
+
+    elif pillar.is_poll:
         # Polls need no web research: Claude writes one from the week's published posts.
         def make_draft(extra_history: list[dict]) -> Draft | PollDraft:
             return draft_poll(client, model=config.model, history=history + extra_history, now=now)
@@ -263,6 +423,11 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
         if images:
             print("\n----- INSTAGRAM CAPTION -----\n")
             print(instagram.build_caption(draft.text, pillar.key))
+        page = getattr(draft, "page", None)
+        if page is not None:
+            print(f"Lesson page ready ({page.words} words): {page.title}")
+            print("  " + " | ".join(page.contents))
+            print("(A dry run creates no page; a real run creates it only after Approve.)")
         notes_page = getattr(draft, "notes_page", None)
         if notes_page:
             print(f"Notes page ready ({notes_page.words} words, {len(notes_page.sections)} sections): {notes_page.title}")
@@ -271,51 +436,71 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
 
     tg = Telegram(config.telegram_bot_token)
     try:
-        if config.require_approval:
+        # Every post needs the admin's approval (REQUIRE_APPROVAL is ignored): no draft reaches the channel without it.
+        def regenerate(rejected: list) -> Draft | PollDraft:
+            new = make_draft([{"headline": d.headline, "urls": d.urls, "pillar": pillar.key} for d in rejected])
+            _send_lesson_page_preview(tg, config, new)
+            return new
 
-            def regenerate(rejected: list) -> Draft | PollDraft:
-                return make_draft([{"headline": d.headline, "urls": d.urls, "pillar": pillar.key} for d in rejected])
-
+        if tracker:
+            tracker.mark(ledger.AWAITING, pillar=pillar.key, headline=draft.headline, lesson_id=getattr(draft, "lesson_id", None))
+        _send_lesson_page_preview(tg, config, draft)
+        decision, draft = review(
+            tg,
+            config.admin_chat_id,
+            draft,
+            regenerate,
+            deadline=time.monotonic() + config.approval_timeout_min * 60,
+            label=_review_label(slot, pillar, tracker, growth_note, _lesson_note(lesson_ctx, draft)),
+            timeout_min=config.approval_timeout_min,
+        )
+        if decision is Decision.EXPIRED:
+            log.warning("No response within %d min; nothing published.", config.approval_timeout_min)
+            if tracker:  # no answer means skip: an automatic run never offers this slot again
+                tracker.mark(ledger.EXPIRED, headline=draft.headline)
+            return 0
+        if decision is Decision.SKIPPED:
+            log.info("Skipped by admin: %s", draft.headline)
             if tracker:
-                tracker.mark(ledger.AWAITING, pillar=pillar.key, headline=draft.headline)
-            decision, draft = review(
-                tg,
-                config.admin_chat_id,
-                draft,
-                regenerate,
-                deadline=time.monotonic() + config.approval_timeout_min * 60,
-                label=_review_label(slot, pillar, tracker, growth_note),
-                timeout_min=config.approval_timeout_min,
-            )
-            if decision is Decision.EXPIRED:
-                log.warning("No response within %d min; nothing published.", config.approval_timeout_min)
-                if tracker:  # no answer means skip: an automatic run never offers this slot again
-                    tracker.mark(ledger.EXPIRED, headline=draft.headline)
-                return 0
-            if decision is Decision.SKIPPED:
-                log.info("Skipped by admin: %s", draft.headline)
-                if tracker:
-                    tracker.mark(ledger.SKIPPED, headline=draft.headline)
-                _record(history, now, pillar, slot, draft, "skipped")
-                history_mod.save_history(config.history_path, history)
-                return 0
+                tracker.mark(ledger.SKIPPED, headline=draft.headline)
+            _record(history, now, pillar, slot, draft, "skipped", tracker=tracker)
+            history_mod.save_history(config.history_path, history)
+            return 0
+        if decision is not Decision.APPROVED:  # only an approved draft can ever reach the channel
+            raise RunFailed(f"Unexpected review outcome {decision!r}; nothing was published.")
 
+        if isinstance(draft, lessondraft.LessonDraft):
+            draft = _lesson_after_approve(config, tracker, draft, history)
+
+        repo = None
         if tracker:  # saved before sending: if the run dies here, the next one knows the post may be out
-            tracker.mark(ledger.PUBLISHING, pillar=pillar.key, headline=draft.headline)
+            repo = _secure_before_send(config, tracker, draft, pillar)
+            # Set immediately before the Telegram call: from here on the post may be in the channel.
+            tracker.mark(ledger.PUBLISHING, send_started=ledger.stamp(tracker.clock()))
         try:
             message_id = draft.send(tg, config.telegram_channel_id)
         except PublishError as exc:
-            if tracker and not getattr(exc, "uncertain", False):  # Telegram refused it, so nothing was posted
-                tracker.mark(ledger.FAILED, reason=str(exc)[:300])
+            if not getattr(exc, "uncertain", False):  # Telegram refused it, so nothing was posted
+                page_url = getattr(draft, "page_url", "")
+                if page_url:  # the page was made after Approve: edit it to a stub (an uncertain send keeps it)
+                    _stub_page(draft)
+                if tracker:
+                    _claim_fact(tracker, lessonrec_released())
+                    tracker.mark(ledger.FAILED, reason=str(exc)[:300], orphan_page=page_url or None)
+                if page_url:
+                    raise RunFailed(f"{exc} (the lesson page {page_url} was replaced by a stub)") from exc
             raise
     except PublishError as exc:
         raise RunFailed(str(exc)) from exc
     if tracker:
+        _claim_fact(tracker, lessonrec_published(message_id))
         tracker.mark(ledger.PUBLISHED, message_id=message_id)
     log.info("Published message %s: %s", message_id, draft.headline)
 
-    _record(history, now, pillar, slot, draft, "published", message_id)
+    _record(history, now, pillar, slot, draft, "published", message_id, tracker)
     history_mod.save_history(config.history_path, history)
+    if repo is not None:
+        claim_mod.push_posted(repo)  # D2: best effort; the final save step still runs
 
     if not _is_off(os.getenv("INSTAGRAM_KIT")) and config.admin_chat_id:
         # Best effort, after the history is saved: the card and caption to post on Instagram by hand.
@@ -326,6 +511,217 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
     if to_ist(now).weekday() == 6 and slot == "am" and config.admin_chat_id and not _is_off(os.getenv("SHARING_KIT")):
         _send_sharing_kit(client, tg, config, history, now)  # once a week, with the cheat sheet
     return 0
+
+
+@dataclass(frozen=True)
+class LessonContext:
+    cur: curriculum.Curriculum
+    lesson: curriculum.Lesson | None
+    reason: str = ""
+    material: lessons.LessonSources | None = None
+    previous: tuple | None = None
+    project_notes: list = field(default_factory=list)
+
+
+def load_curriculum() -> curriculum.Curriculum:
+    return curriculum.load(os.getenv("CURRICULUM_PATH", "").strip() or curriculum.DEFAULT_PATH)
+
+
+def _ledger_records(tracker: ledger.Tracker | None) -> list:
+    if tracker is not None:
+        return tracker.records
+    return ledger.load(os.getenv("LEDGER_PATH", "").strip() or ledger.DEFAULT_PATH)  # read only (a dry run)
+
+
+def _project_notes(cur: curriculum.Curriculum, lesson: curriculum.Lesson, history: list[dict]) -> list[str]:
+    """`project_notes` of the earlier published steps of this BUILD series, in part order."""
+    earlier = {l.id: l.part for l in cur.get_series(lesson.series).lessons if l.part < lesson.part}
+    entries = sorted((e for e in history if isinstance(e, dict) and e.get("lesson_id") in earlier
+                      and e.get("status") == "published"), key=lambda e: earlier[e["lesson_id"]])
+    return [f"Step {earlier[e['lesson_id']]}: {n}" for e in entries for n in e.get("project_notes") or []]
+
+
+def _choose_lesson(config: Config, pillar: Pillar, history: list[dict], seen: set, tracker, now: datetime,
+                   dry_run: bool = False):
+    """The track's next lesson with its official material, or the fallback pillar and the reason (rev 2 §3)."""
+    cur = load_curriculum()
+    records = _ledger_records(tracker)
+    selection = lessons.select_lesson(cur, history, records, pillar.track, now)
+    fallback = PILLARS[pillar.fallback]
+    if selection.lesson is None:
+        log.warning("%s; posting %s instead.", selection.reason, fallback.name)
+        return fallback, LessonContext(cur, None, selection.reason)
+    lesson = selection.lesson
+    refusal = lessons.ensure_publishable(lesson.id, history, records)
+    if refusal:
+        log.warning("%s; posting %s instead.", refusal, fallback.name)
+        return fallback, LessonContext(cur, None, f"Fallback: {refusal}")
+    try:
+        material = lessons.gather_lesson_sources(config.tavily_api_keys, cur, lesson, history, seen)
+    except Exception as exc:  # search failures fall back like "no official source"
+        log.warning("Official-source search failed for %s (%s)", lesson.id, type(exc).__name__)
+        material = None
+    if material is None or not material.sources:
+        reason = f"Fallback: no official source found for {lesson.id}"
+        log.warning("%s; posting %s instead.", reason, fallback.name)
+        if not dry_run:  # a dry run sends nothing, not even this note
+            _tell_admin(config, f"ℹ️ {html.escape(reason)} on {', '.join(lesson.sources)}. It stays next; "
+                                f"{html.escape(fallback.name)} runs in this slot.", silent=True)
+        return fallback, LessonContext(cur, None, reason)
+    note = f"Lesson {lesson.id}"
+    if selection.reason:
+        note += f" ({selection.reason})"
+    if selection.attempt > 1:
+        note += f", offered again (attempt {selection.attempt})"
+    previous = lessons.previous_link(cur, lesson, history, records)
+    return pillar, LessonContext(cur, lesson, note, material, previous, _project_notes(cur, lesson, history))
+
+
+def _lesson_note(ctx, draft) -> str:
+    if ctx is None:
+        return ""
+    if ctx.lesson is None:
+        return ctx.reason
+    series = ctx.cur.get_series(ctx.lesson.series)
+    note = (f"{ctx.reason} · {series.title} · part {ctx.lesson.part}/{series.parts} · "
+            f"{ctx.cur.levels[ctx.lesson.level].name}")
+    if getattr(draft, "reused_from", ""):
+        note += f" | Reuses docs URL first cited in {draft.reused_from}"
+    return note
+
+
+def _send_lesson_page_preview(tg: Telegram, config: Config, draft) -> None:
+    """The lesson page goes to the admin as a file with the preview: no Telegraph page exists before Approve."""
+    page = getattr(draft, "page", None)
+    if page is None or not config.admin_chat_id:
+        return
+    try:
+        tg.send_document(config.admin_chat_id, notes_page.lesson_html(page, config.channel_handle), "lesson-page.html",
+                         caption=html.escape("📄 Lesson page (created only after you approve): " + " | ".join(page.contents))[:1000])
+    except PublishError as exc:
+        log.warning("Could not send the lesson page preview: %s", exc)
+
+
+def _lesson_after_approve(config: Config, tracker, draft, history: list[dict]):
+    """Approve → ensure_publishable again → the Telegraph page → the link in the caption (rev 2 §B, rev 6 §1.2)."""
+    def fail(reason: str, page=None, stub=None):
+        if stub is not None:
+            try:
+                stub()
+            except notes_page.NotesError as exc:
+                log.warning("Could not stub the lesson page: %s", exc)
+        if tracker:
+            tracker.mark(ledger.FAILED, reason=reason[:300], orphan_page=page.url if page is not None else None)
+        raise RunFailed(reason + ". Nothing was sent.")
+
+    refusal = lessons.ensure_publishable(draft.lesson_id, history, _ledger_records(tracker))
+    if refusal:
+        fail(refusal)
+    try:
+        created = notes_page.create_lesson_page(draft.page, handle=config.channel_handle)
+    except notes_page.NotesError as exc:
+        log.warning("Lesson page failed: %s", exc)
+        fail("lesson page could not be created")
+    stub = _page_stubber(created, draft.headline)
+    if tracker:
+        tracker.stub_page = stub  # lets _close_failed stub it if the run stops before the send (audit M1)
+        tracker.mark(ledger.AWAITING, page_url=created.url, lesson_id=draft.lesson_id)
+    text = lessondraft.add_page_link(draft.text, created.url)
+    if visible_length(text) > CAPTION_MAX_CHARS:  # G38: fail closed; never drop the lesson's page link
+        fail(f"the caption is over {CAPTION_MAX_CHARS} characters with the lesson-page link", page=created, stub=stub)
+    return replace(draft, text=text, page_url=created.url, stub_page=stub)
+
+
+def _page_stubber(created, title: str):
+    """Replaces the page by a stub at most once, however many failure paths ask for it."""
+    done: list = []
+
+    def stub() -> None:
+        if done:
+            return
+        done.append(True)
+        notes_page.stub_lesson_page(created, title)
+    return stub
+
+
+def lessonrec_published(message_id: int) -> dict:
+    return {"kind": "published", "by": "bot", "message_id": message_id}
+
+
+def lessonrec_released() -> dict:
+    return {"kind": "released", "by": "bot"}
+
+
+def _claim_fact(tracker: ledger.Tracker, fact: dict) -> None:
+    """Add a bot fact to this run's own owner entry (never another owner's). No-op without a pushed claim."""
+    copy = getattr(tracker, "claim_copy", None)
+    if not copy or not tracker.record.get("lesson_id"):
+        return
+    tracker.records.append(claim_mod.with_fact(copy, fact))
+
+
+def _secure_before_send(config: Config, tracker: ledger.Tracker, draft, pillar: Pillar):
+    """Mark the attempt `publishing` and make that durable on GitHub before the send (D1), or claim the lesson (D8).
+
+    Returns the repo for the post-send push (None for a laptop run, which never pushes). Raises RunFailed, with
+    nothing sent, when the state cannot be confirmed on GitHub or the lesson claim is refused.
+    """
+    repo = claim_mod.repo_from_env(tracker.path)
+    lesson_id = getattr(draft, "lesson_id", None)
+    fields = {"pillar": pillar.key, "headline": draft.headline}
+    if lesson_id:
+        fields.update(lesson_id=lesson_id, series=getattr(draft, "series", None), part=getattr(draft, "part", None),
+                      page_url=getattr(draft, "page_url", None), urls=list(getattr(draft, "urls", ()) or ()) or None)
+    if repo is not None:
+        fields["checkpoint"] = True
+    tracker.mark(ledger.PUBLISHING, **fields)
+    if repo is None:
+        log.info("Local run: nothing is pushed. Commit history.json, ledger.json and subscribers.csv afterwards.")
+        return None
+    record = tracker.record
+    if lesson_id:
+        notes: list[str] = []
+
+        def keep(copy: dict) -> None:  # our owner entry may be on GitHub from now on (audit M1)
+            tracker.claim_copy = copy
+            tracker.records.append(copy)
+
+        outcome = claim_mod.claim(repo, lesson_id=lesson_id, tracker=tracker, now_stamp=ledger.stamp(tracker.clock()),
+                                  on_refused_push=notes.append, on_pushed=keep)
+        if outcome.pushed and getattr(tracker, "claim_copy", None) is None:
+            keep(outcome.copies[0])
+        if outcome.status == "confirmed":
+            tracker.mark(ledger.PUBLISHING, claim_token=outcome.identity[3])
+            return repo
+        _stub_page(draft)
+        if outcome.status == "refused":
+            tracker.mark(ledger.FAILED, reason=outcome.reason[:300])
+            _tell_admin(config, f"⛔ Approved, but not published: {html.escape(outcome.reason)}. Nothing was sent.")
+            raise RunFailed(outcome.reason)
+        if outcome.status == "selfcheck":
+            tracker.mark(ledger.FAILED, reason=outcome.reason[:300])
+            _tell_admin(config, f"⛔ Approved, but not published: {html.escape(outcome.reason)}. Nothing was sent.")
+            raise RunFailed(outcome.reason)
+        if outcome.pushed:
+            _claim_fact(tracker, lessonrec_released())  # nothing reached the channel: end our own liveness
+        log.warning("Lesson claim not confirmed: %s", outcome.reason)
+    elif claim_mod.checkpoint(repo, record["slot_id"], str(record.get("run_id") or ""), int(record.get("attempts") or 0)):
+        return repo
+    else:
+        _stub_page(draft)
+    tracker.mark(ledger.FAILED, reason=claim_mod.NOT_CONFIRMED, checkpoint_unconfirmed=True)
+    _tell_admin(config, "⛔ Approved, but not published: the state could not be saved to GitHub. Nothing was sent.")
+    raise RunFailed(claim_mod.NOT_CONFIRMED)
+
+
+def _stub_page(draft) -> None:
+    """A lesson page made after Approve whose post was not sent is replaced by a stub (best effort)."""
+    stub = getattr(draft, "stub_page", None)
+    if callable(stub):
+        try:
+            stub()
+        except Exception as exc:  # never hides the real outcome
+            log.warning("Could not stub the lesson page: %s", exc)
 
 
 def _send_sharing_kit(client, tg: Telegram, config: Config, history: list[dict], now: datetime) -> bool:
@@ -440,6 +836,19 @@ def _start_here(publish: bool) -> int:
     return 0
 
 
+def _resolve_lesson(args: argparse.Namespace) -> int:
+    """--resolve-lesson: a laptop command that sends nothing; it reads and writes GitHub's ledger with your git access."""
+    ledger_path = os.getenv("LEDGER_PATH", "").strip() or ledger.DEFAULT_PATH
+    try:
+        plan = curriculum.load(os.getenv("CURRICULUM_PATH", "").strip() or curriculum.DEFAULT_PATH)
+    except (OSError, ValueError) as exc:
+        log.error("Could not read the curriculum: %s", exc)
+        return 2
+    cwd = os.path.dirname(os.path.abspath(ledger_path))
+    return resolve.run(resolve.request_from_args(args), cwd, branch=os.getenv("RESOLVE_BRANCH", "").strip() or "main",
+                       lesson_ids=set(plan.lessons))
+
+
 def _curriculum_report() -> int:
     """Read-only: load the curriculum and history and print the report. Needs no credentials, uses no network,
     writes nothing. No posting run reads the curriculum yet (P1.1)."""
@@ -450,6 +859,17 @@ def _curriculum_report() -> int:
         log.error("Curriculum report failed: %s", exc)
         return 2
     print(curriculum.report(plan, history))
+    # Consistency of the lesson claim records (B.9): read-only, local file, no network; the exit code stays 0.
+    ledger_path = os.getenv("LEDGER_PATH", "").strip() or ledger.DEFAULT_PATH
+    try:
+        data = b"[]"
+        if os.path.exists(ledger_path):
+            with open(ledger_path, "rb") as fh:
+                data = fh.read()
+        lines = resolve.consistency_report(ledgerdoc.parse_doc(data), history)
+    except ValueError as exc:
+        lines = ["Problems: 1", f"  ledger.json could not be read: {exc}"]
+    print("\nLesson claim records\n" + "\n".join(lines))
     return 0
 
 
@@ -462,8 +882,14 @@ def run() -> int:
         pass
 
     args = parse_args()
+    problem = start_here_problem(args) or resolve_problem(args)
+    if problem:
+        log.error("%s Nothing was sent.", problem)
+        return 2
     if args.start_here:
         return _start_here(args.publish)
+    if args.resolve_lesson is not None:
+        return _resolve_lesson(args)
     if args.sharing_kit:
         return _sharing_kit_command()
     if args.reel:
@@ -496,6 +922,11 @@ def run() -> int:
     now = datetime.now(timezone.utc)
     slot = forced_slot or slot_for(now)
     pillar = PILLARS[forced_pillar] if forced_pillar else pillar_for(now, slot)
+    if pillar.track:
+        problem = lesson_run_problem(dry_run)
+        if problem:
+            log.error("%s Nothing was sent.", problem)
+            return 2
     log.info(
         "Slot: %s (%s IST) | pillar: %s (%s) | model: %s | dry_run=%s | approval=%s",
         slot, SLOT_LABEL[slot], pillar.key, pillar.name, config.model, dry_run, config.require_approval,
@@ -588,10 +1019,32 @@ def _close_failed(tracker: ledger.Tracker | None, reason: str) -> str:
         return nothing
     if tracker.status == ledger.PUBLISHED:  # the post is out; only a later step (saving, the kits) failed
         return "The post WAS published; a later step failed."
-    if tracker.status == ledger.PUBLISHING:  # the send got no clear answer: never post this slot again blindly
+    if tracker.status == ledger.PUBLISHING:
+        if tracker.record.get("checkpoint") and not tracker.record.get("send_started"):
+            # Stopped after the checkpoint or claim but before the Telegram call: nothing reached the channel.
+            _claim_fact(tracker, lessonrec_released())
+            _stub_tracker_page(tracker)
+            tracker.mark(ledger.FAILED, reason=reason[:300])
+            return nothing + _unlinked_page(tracker)
+        # The send got no clear answer: never post this slot again blindly (the lesson page is kept).
         return "The post may or may not be in the channel. Check it before running this slot again."
+    _stub_tracker_page(tracker)  # nothing was sent: a lesson page made after Approve is replaced by a stub
     tracker.mark(ledger.FAILED, reason=reason[:300])
-    return nothing
+    return nothing + _unlinked_page(tracker)
+
+
+def _stub_tracker_page(tracker: ledger.Tracker) -> None:
+    stub = getattr(tracker, "stub_page", None)
+    if callable(stub):
+        try:
+            stub()
+        except Exception as exc:  # noqa: BLE001 - best effort; the failure note still names the page
+            log.warning("Could not stub the lesson page: %s", type(exc).__name__)
+
+
+def _unlinked_page(tracker: ledger.Tracker) -> str:
+    page = tracker.record.get("page_url") or tracker.record.get("orphan_page")
+    return f" The lesson page {page} was made but no post links to it." if page else ""
 
 
 if __name__ == "__main__":

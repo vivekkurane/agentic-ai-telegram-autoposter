@@ -24,13 +24,20 @@ def load_history(path: str) -> list[dict]:
     return data
 
 
+def trimmed(entries: list[dict]) -> list[dict]:
+    """The newest HISTORY_LIMIT entries without a lesson; lesson entries are never dropped (lesson progress)."""
+    plain = [i for i, e in enumerate(entries) if not e.get("lesson_id")]
+    keep = set(plain[-HISTORY_LIMIT:])
+    return [e for i, e in enumerate(entries) if e.get("lesson_id") or i in keep]
+
+
 def save_history(path: str, entries: list[dict]) -> None:
-    trimmed = entries[-HISTORY_LIMIT:]
+    trimmed_entries = trimmed(entries)
     directory = os.path.dirname(os.path.abspath(path))
     fd, tmp_path = tempfile.mkstemp(dir=directory, suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(trimmed, fh, indent=2, ensure_ascii=False)
+            json.dump(trimmed_entries, fh, indent=2, ensure_ascii=False)
             fh.write("\n")
         os.replace(tmp_path, path)
     except BaseException:

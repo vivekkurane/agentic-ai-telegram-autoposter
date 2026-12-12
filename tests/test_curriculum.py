@@ -1,4 +1,5 @@
 import copy
+import ast
 import inspect
 import json
 import os
@@ -22,7 +23,7 @@ NOW = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)  # 17:30 IST on 10 Dec
 # The series table approved for P1.1. Adding or removing a series or lesson must update this on purpose.
 APPROVED_PARTS = {
     "zero": 10, "p-research": 4, "rag": 8, "mcp": 6, "graph": 8,
-    "p-docs": 5, "p-mcp": 4, "evals": 6, "prodagents": 8, "p-evalharness": 4,
+    "p-docs": 5, "p-mcp": 4, "p-graph": 6, "evals": 6, "prodagents": 8, "p-evalharness": 4, "p-prod": 5,
 }
 
 
@@ -62,7 +63,7 @@ def minimal():
             ]},
         ],
         "weekly_plan": {
-            "status": "Data only.",
+            "status": "proposed",
             "slots": ["10:00", "19:00"],
             "formats": {
                 "t": {"name": "Tutorial", "category": "tutorials", "track": "learn"},
@@ -113,13 +114,13 @@ class RealCurriculumTests(unittest.TestCase):
         self.assertEqual(self.cur.lesson_count, sum(APPROVED_PARTS.values()))
         self.assertEqual(self.cur.lesson_count, counted_in_file)
         self.assertEqual(self.cur.lesson_count, len(self.cur.lessons))
-        self.assertEqual(self.cur.lesson_count, 63)
+        self.assertEqual(self.cur.lesson_count, 74)
         self.assertNotIn("lesson_count", json.dumps(self.raw))  # never stored, always counted
 
     def test_track_and_level_counts_add_up(self):
         learn = sum(s.parts for s in self.cur.series if s.track == "learn")
         build = sum(s.parts for s in self.cur.series if s.track == "build")
-        self.assertEqual((learn, build), (46, 17))
+        self.assertEqual((learn, build), (46, 28))
         by_level = [sum(1 for l in self.cur.lessons.values() if l.level == lv) for lv in ("beginner", "intermediate", "advanced")]
         self.assertEqual(sum(by_level), self.cur.lesson_count)
 
@@ -208,10 +209,18 @@ class NotConnectedToPostingTests(unittest.TestCase):
         monday_10 = datetime(2026, 12, 14, 10, 0, tzinfo=pillars.IST)
         self.assertEqual([pillars.pillar_for(monday_10, s).key for s in pillars.SLOTS], ["repos", "research", "workflows"])
 
-    def test_no_posting_code_or_workflow_reads_the_curriculum(self):
-        self.assertNotIn("curriculum", inspect.getsource(pillars))
-        for function in (main._execute, main._open_slot, main._resolve_pillar, main._record):
+    def test_only_the_lesson_branch_reads_the_curriculum(self):
+        # G32: narrowed on purpose in P1.2a. The live scheduler never reads it; only a lesson/build run does.
+        tree = ast.parse(inspect.getsource(pillars))
+        imported = [a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))
+                    for a in n.names] + [n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]
+        self.assertFalse([name for name in imported if "curriculum" in name or "lessons" in name])
+        for function in (pillars.pillar_for, pillars.slot_for, main._open_slot, main._resolve_pillar, main._record):
             self.assertNotIn("curriculum", inspect.getsource(function), function.__name__)
+        execute = inspect.getsource(main._execute)
+        self.assertNotIn("load_curriculum", execute)
+        self.assertIn("if pillar.track:", execute)  # the only way in: _choose_lesson, for lesson/build pillars
+        self.assertEqual([k for k, p in pillars.PILLARS.items() if p.track], ["lesson", "build"])
         for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
             self.assertNotIn("curriculum", workflow.read_text(encoding="utf-8"), workflow.name)
 
@@ -539,7 +548,7 @@ class ReportTests(unittest.TestCase):
     def test_the_report_shows_counts_tracks_and_every_status(self):
         report = C.report(self.cur, [], NOW)
         self.assertIn(f"{self.cur.lesson_count} lessons", report)
-        self.assertIn("LEARN 46 lessons in 6 series, BUILD 17 lessons in 4 series", report)
+        self.assertIn("LEARN 46 lessons in 6 series, BUILD 28 lessons in 6 series", report)
         for heading in ("LEARN track", "BUILD track"):
             self.assertIn(heading, report)
         for label in ("Active:", "Queued:", "Blocked by prerequisites:", "Completed:"):
@@ -554,13 +563,15 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(states["evals"], C.BLOCKED)  # Advanced evals also needs rag-04, not only the Beginner path
         self.assertEqual((states["p-docs"], states["p-mcp"], states["p-evalharness"]), (C.ACTIVE, C.BLOCKED, C.BLOCKED))
         report = C.report(self.cur, history, NOW)
-        self.assertIn("Lessons published: 14 of 63", report)
+        self.assertIn("Lessons published: 14 of 74", report)
         self.assertIn("A. GenAI from Zero: 14/14 lessons", report)
         self.assertEqual(report.count("  Completed: 1"), 2)
 
     def test_the_weekly_plan_is_shown_as_data_only(self):
         report = C.report(self.cur, [], NOW)
-        self.assertIn("Weekly plan: Proposed for P1.2. Data only", report)
+        self.assertIn("Weekly plan: proposed (data only: the live scheduler, autopost/pillars.py SLOT_SCHEDULE, does not read it)", report)
+        self.assertEqual(self.cur.weekly_plan.status, C.PROPOSED)  # P1.2c makes it live, not P1.2a
+        self.assertFalse(self.cur.live)
         self.assertIn("tutorials" + " " * 10 + "5/20 = 25% (target 25%)", report)
         self.assertIn("practice-extra" + " " * 5 + "1 (outside the mix)", report)
 
@@ -642,7 +653,7 @@ class CommandTests(unittest.TestCase):
                 with mock.patch("sys.stdout") as out:
                     self.assertEqual(main._curriculum_report(), 0)
         printed = "".join(call.args[0] for call in out.write.call_args_list if call.args)
-        self.assertIn("Lessons published: 0 of 63", printed)
+        self.assertIn("Lessons published: 0 of 74", printed)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
+
+log = logging.getLogger(__name__)
 
 # Requirements allow claude-3-7-sonnet-latest or claude-sonnet-4-6. Override with ANTHROPIC_MODEL.
 DEFAULT_MODEL = "claude-sonnet-4-6"
@@ -40,14 +43,22 @@ def _flag(name: str, default: bool) -> bool:
     return value not in ("0", "false", "no", "off")
 
 
+APPROVAL_IGNORED = "REQUIRE_APPROVAL=false is ignored: every post needs admin approval"
+
+
+def approval_turned_off() -> bool:
+    """True when REQUIRE_APPROVAL asks to skip approval. It is never honoured; only a warning is shown."""
+    return not _flag("REQUIRE_APPROVAL", True)
+
+
 def load_config(dry_run: bool) -> Config:
-    require_approval = _flag("REQUIRE_APPROVAL", True)
+    # Approval is always required (P1.2 rev 2 §A): the variable can no longer turn it off.
+    if approval_turned_off():
+        log.warning(APPROVAL_IGNORED)
 
     required = ["ANTHROPIC_API_KEY", "TAVILY_API_KEY"]
     if not dry_run:
-        required += ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHANNEL_ID"]
-        if require_approval:
-            required.append("ADMIN_CHAT_ID")
+        required += ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHANNEL_ID", "ADMIN_CHAT_ID"]
     missing = [name for name in required if not _env(name)]
     if missing:
         raise ConfigError("Missing required environment variables: " + ", ".join(missing))
@@ -76,7 +87,7 @@ def load_config(dry_run: bool) -> Config:
         model=_env("ANTHROPIC_MODEL") or DEFAULT_MODEL,
         channel_handle=handle,
         history_path=_env("HISTORY_PATH") or DEFAULT_HISTORY_PATH,
-        require_approval=require_approval,
+        require_approval=True,
         admin_chat_id=_env("ADMIN_CHAT_ID") or None,
         approval_timeout_min=timeout_min,
     )
