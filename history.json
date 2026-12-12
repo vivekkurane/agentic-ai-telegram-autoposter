@@ -468,5 +468,56 @@
     "urls": [],
     "status": "published",
     "message_id": 40
+  },
+  {
+    "date": "2026-12-12",
+    "slot": "mid",
+    "pillar": "repos",
+    "headline": "Omnigent: One Meta-Harness for All Your Coding Agents",
+    "urls": [
+      "https://github.com/omnigent-ai/omnigent"
+    ],
+    "status": "published",
+    "message_id": 46,
+    "notes": [
+      "Mix several agents in one session, e.g. one reviews another's work.",
+      "Custom agents are defined in YAML; any API key, subscription or gateway works.",
+      "Policies pause for approval, cap spend, or limit tools per server, agent or chat."
+    ],
+    "try_it": "curl -fsSL https://raw.githubusercontent.com/omnigent-ai/omnigent/main/scripts/install_oss.sh | sh",
+    "card": {
+      "title": "Omnigent: a meta-harness for AI agents",
+      "subtitle": "One orchestration layer over Claude Code, Codex, Cursor and more",
+      "points": [
+        {
+          "head": "Swap or combine harnesses",
+          "body": "Run Claude Code, Codex, Cursor, Goose, Pi and YAML agents in one session.",
+          "icon": "compare_arrows"
+        },
+        {
+          "head": "Sessions follow you",
+          "body": "Start in the terminal, continue in the browser or on your phone, in sync.",
+          "icon": "sync"
+        },
+        {
+          "head": "Cloud sandboxes",
+          "body": "Run disposable sessions on Modal, Daytona, E2B, Kubernetes and others.",
+          "icon": "cloud"
+        },
+        {
+          "head": "Policy governance",
+          "body": "Require approval for risky actions, cap spend, restrict tool access.",
+          "icon": "verified_user"
+        }
+      ],
+      "code": [
+        "uv tool install omnigent",
+        "pip install \"omnigent\""
+      ],
+      "highlight": [
+        "Omnigent",
+        "meta-harness"
+      ]
+    }
   }
 ]

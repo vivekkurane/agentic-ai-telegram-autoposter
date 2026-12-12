@@ -95,5 +95,29 @@
     "updated_at": "2026-12-11T22:19:16+05:30",
     "headline": "Study notes: bounding and speeding up agent loops",
     "message_id": 40
+  },
+  {
+    "slot_id": "2026-12-12-1000-IST",
+    "date": "2026-12-12",
+    "slot": "am",
+    "pillar": "roundup",
+    "status": "missed",
+    "attempts": 0,
+    "updated_at": "2026-12-12T12:11:20+05:30",
+    "reason": "No run started in this slot's window."
+  },
+  {
+    "slot_id": "2026-12-12-1400-IST",
+    "date": "2026-12-12",
+    "slot": "mid",
+    "attempts": 1,
+    "pillar": "repos",
+    "status": "published",
+    "trigger": "schedule",
+    "run_id": "48942806425",
+    "started_at": "2026-12-12T12:11:20+05:30",
+    "updated_at": "2026-12-12T12:17:59+05:30",
+    "headline": "Omnigent: One Meta-Harness for All Your Coding Agents",
+    "message_id": 46
   }
 ]
