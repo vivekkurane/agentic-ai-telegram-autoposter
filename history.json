@@ -519,5 +519,15 @@
         "meta-harness"
       ]
     }
+  },
+  {
+    "date": "2026-12-12",
+    "slot": "pm",
+    "pillar": "interview",
+    "headline": "Interview prep: evaluating and bounding agents",
+    "urls": [],
+    "status": "published",
+    "message_id": 47,
+    "entry_id": "2026-12-12-1900-IST/48950713632/1/published"
   }
 ]

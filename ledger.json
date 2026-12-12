@@ -126,13 +126,15 @@
     "slot": "pm",
     "attempts": 1,
     "pillar": "interview",
-    "status": "publishing",
+    "status": "published",
     "trigger": "manual",
     "run_id": "48950713632",
     "started_at": "2026-12-12T13:41:54+05:30",
-    "updated_at": "2026-12-12T13:54:21+05:30",
-    "rev": 3,
+    "updated_at": "2026-12-12T13:54:25+05:30",
+    "rev": 5,
     "headline": "Interview prep: evaluating and bounding agents",
-    "checkpoint": true
+    "checkpoint": true,
+    "send_started": "2026-12-12T13:54:22+05:30",
+    "message_id": 47
   }
 ]
