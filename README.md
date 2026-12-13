@@ -133,9 +133,44 @@ N-1. A lesson can also need lessons from other series and other paths. A lesson 
 prerequisites can never form a cycle. `autopost/curriculum.py` checks all of this, and the test step runs that
 check on every run, so a broken edit stops the run before anything is drafted.
 
-**The live schedule does not read the curriculum.** `SLOT_SCHEDULE` in `autopost/pillars.py` is unchanged and no
-scheduled slot is a lesson. `weekly_plan.status` is `proposed` (data only); switching it to `live` is a later,
-separately approved step (P1.2c).
+**The weekly plan is not in effect yet.** Each run picks its post type with `autopost/schedule.py` (P1.2c-1):
+- while `weekly_plan.status` is `proposed` (today), or when the curriculum cannot be read, it uses the legacy
+  `SLOT_SCHEDULE` in `autopost/pillars.py`, exactly as before, so no scheduled slot is a lesson;
+- once the status is `live`, it uses the plan's format for that weekday and slot (`tutorial` → `lesson`, `build` →
+  `build`, the other formats name their pillar). How a bad entry falls back depends on where it is caught:
+  - an entry the curriculum check rejects (an unknown format, pillar or track, a missing day, a day with the wrong
+    number of entries) makes the whole curriculum unreadable, so every slot uses the legacy table, with a warning;
+    the test step also fails on it, so a real run stops before posting;
+  - an entry the check accepts but the engine cannot use (for example a `slots` list that is not 10:00, 14:00,
+    19:00, or a track that no single post type runs) uses the legacy table for that slot only, with a warning;
+- a pillar chosen by hand (`--pillar`, the workflow's `pillar` input) always wins, as before. Missed slots in the
+  ledger are labelled with the same choice.
+
+Switching the status to `live` is a separate, approved activation step (P1.2c-2). Undoing it is a revert of that
+one-line commit; the next run then uses `SLOT_SCHEDULE` again.
+
+Two read-only tools help review it before then:
+
+```powershell
+python main.py --week-preview
+```
+
+prints the next 7 days' 21 slots (or from `--week-start YYYY-MM-DD`): the CURRENT post type (what runs really use)
+next to the HYPOTHETICAL LIVE one (what the plan would schedule if live), any missing or invalid plan entry and its
+legacy fallback, the run-time fallback rule of each slot, the posts per pillar in both, and which lesson each track
+would pick now. The HYPOTHETICAL LIVE column is always shown; `--assume-live` only adds a banner saying it reads the
+plan as live in memory only, and CURRENT still follows the real status. `curriculum.json` is never changed. It reads
+`curriculum.json`, `history.json` and `ledger.json`, writes nothing, sends nothing, calls no model and searches
+nothing. Exit code 1 means the plan has a missing or invalid entry.
+
+```powershell
+python main.py --domain-preflight
+```
+
+is the official-domain pre-flight check for activation: one Tavily search per lesson (the same search a lesson run
+makes, limited to the lesson's official domains), and a pass when at least one result is on those domains.
+`--preflight-limit N` checks only the first N lessons. It needs only `TAVILY_API_KEY` and spends one search per
+lesson; it reads no page, writes nothing and sends nothing. Exit code 1 means a lesson failed.
 
 ### Lesson posts (P1.2a: built, not yet switched on)
 
@@ -188,7 +223,7 @@ prints:
 - each path's progress. Lessons count as done once posts record a `lesson_id`;
 - the subtopics of the posts of the last 7 and 30 days, with repeated topics. They are matched by keywords, so
   they are approximate, and marked PRELIMINARY while the history is shorter than the window;
-- the proposed weekly plan and its content mix.
+- the weekly plan (its status, whether it is in effect) and its content mix.
 
 It needs no credentials, makes no network call and writes no file. `CURRICULUM_PATH` and `HISTORY_PATH` override
 the file locations. To add a series, add it to `series` and to one path in `paths`, then run the tests.

@@ -3,7 +3,8 @@
 P1.1 is read-only planning. Nothing that posts reads this module: only `python main.py --curriculum-report` does.
 It loads `curriculum.json`, checks it strictly, works out each series' progress from `history.json` (entries that
 carry a `lesson_id`, which only P1.2 will write), tags posts with curriculum subtopics to spot repeated topics, and
-shows the proposed weekly plan, which stays data only until P1.2.
+shows the weekly plan. Runs choose their post type through `autopost/schedule.py`, which uses the plan only once
+`weekly_plan.status` is "live" (P1.2c); until then the legacy table in `autopost/pillars.py` stays in effect.
 
 Lesson order: within a series, part N needs part N-1. A lesson may also list prerequisites anywhere in the curriculum,
 including other series and other paths. Prerequisites never point forward in their own series, never point to a
@@ -862,7 +863,7 @@ def report(curriculum: Curriculum, history: list[dict], now: datetime | None = N
 
     plan = curriculum.weekly_plan
     lines.append(f"Weekly plan: {plan.status}" + ("" if plan.status == LIVE else
-                 " (data only: the live scheduler, autopost/pillars.py SLOT_SCHEDULE, does not read it)"))
+                 " (not in effect: runs use the legacy autopost/pillars.py SLOT_SCHEDULE until it is live)"))
     lines.append("  " + " " * 11 + "".join(f"{slot:<28}" for slot in plan.slots).rstrip())
     for day in DAYS:
         lines.append(f"  {day.title():<11}" + "".join(f"{plan.formats[key]['name']:<28}" for key in plan.days[day]).rstrip())

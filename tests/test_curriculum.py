@@ -210,7 +210,9 @@ class NotConnectedToPostingTests(unittest.TestCase):
         self.assertEqual([pillars.pillar_for(monday_10, s).key for s in pillars.SLOTS], ["repos", "research", "workflows"])
 
     def test_only_the_lesson_branch_reads_the_curriculum(self):
-        # G32: narrowed on purpose in P1.2a. The live scheduler never reads it; only a lesson/build run does.
+        # G32: narrowed on purpose in P1.2a. pillars.py and the slot/ledger helpers stay curriculum-free. Since P1.2c-1
+        # run() also reads it through autopost/schedule.py, which keeps the legacy table while the plan is proposed
+        # (pinned in tests/test_schedule.py).
         tree = ast.parse(inspect.getsource(pillars))
         imported = [a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))
                     for a in n.names] + [n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]
@@ -569,7 +571,8 @@ class ReportTests(unittest.TestCase):
 
     def test_the_weekly_plan_is_shown_as_data_only(self):
         report = C.report(self.cur, [], NOW)
-        self.assertIn("Weekly plan: proposed (data only: the live scheduler, autopost/pillars.py SLOT_SCHEDULE, does not read it)", report)
+        # P1.2c-1 changed the wording on purpose (runs now read the status through autopost/schedule.py); still proposed.
+        self.assertIn("Weekly plan: proposed (not in effect: runs use the legacy autopost/pillars.py SLOT_SCHEDULE until it is live)", report)
         self.assertEqual(self.cur.weekly_plan.status, C.PROPOSED)  # P1.2c makes it live, not P1.2a
         self.assertFalse(self.cur.live)
         self.assertIn("tutorials" + " " * 10 + "5/20 = 25% (target 25%)", report)

@@ -10,7 +10,7 @@ import sys
 import time
 import traceback
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import anthropic
 
@@ -18,6 +18,7 @@ from autopost import growth
 from autopost import history as history_mod
 from autopost import claim as claim_mod
 from autopost import curriculum, instagram, ledger, ledgerdoc, lessondraft, lessonrec, lessons, notes_page, practice, resolve, sharing, starthere
+from autopost import preflight, schedule, weekpreview
 from autopost.affiliates import DEFAULT_PATH as DEFAULT_AFFILIATES_PATH
 from autopost.affiliates import load_affiliates, with_affiliate
 from autopost.alerts import notify_failure
@@ -73,6 +74,16 @@ def parse_args() -> argparse.Namespace:
         "--curriculum-report", action="store_true",
         help="Print the curriculum (series progress, repeated topics, proposed weekly plan) and exit. Reads files only.",
     )
+    tools = parser.add_argument_group("Read-only schedule tools (P1.2c-1; write nothing, send nothing)")
+    tools.add_argument("--week-preview", action="store_true",
+                       help="Print the next 7 days' 21 slots: the current schedule and what the weekly plan would schedule if live.")
+    tools.add_argument("--assume-live", action="store_true",
+                       help="With --week-preview: add a banner saying the HYPOTHETICAL LIVE column reads the plan as live in "
+                            "memory only. That column is always shown; CURRENT still follows the real status. Changes no file.")
+    tools.add_argument("--week-start", metavar="YYYY-MM-DD", help="With --week-preview: the first day (default: today, IST).")
+    tools.add_argument("--domain-preflight", action="store_true",
+                       help="Check that each lesson's official domains return Tavily results (one search per lesson; spends credits).")
+    tools.add_argument("--preflight-limit", type=int, metavar="N", help="With --domain-preflight: check only the first N lessons.")
     lesson = parser.add_argument_group("--resolve-lesson (laptop only; writes only resolutions, acknowledgements and attributions)")
     lesson.add_argument("--resolve-lesson", nargs="?", const="", metavar="LESSON_ID",
                         help="Resolve or acknowledge a lesson's claim record on GitHub. Preview unless --yes.")
@@ -126,6 +137,45 @@ def start_here_problem(args: argparse.Namespace, env=os.environ) -> str:
     set_env += [n for n in ("DRY_RUN", "FORCE_EXTRA") if _truthy(env.get(n))]
     if set_env:
         return "--start-here cannot run with " + ", ".join(set_env) + " set."
+    return ""
+
+
+# The read-only tools run on their own: no posting option, report or other command may come with them.
+_TOOL_OPTIONS = ("week_preview", "domain_preflight")
+_TOOL_ONLY = {"assume_live": "week_preview", "week_start": "week_preview", "preflight_limit": "domain_preflight"}
+_NOT_WITH_TOOLS = (
+    "dry_run", "pillar", "slot", "force", "start_here", "publish", "sharing_kit", "record_manual", "headline", "url",
+    "reel", "no_send", "growth_report", "ledger_report", "curriculum_report", "resolve_lesson",
+)
+
+
+def tool_problem(args: argparse.Namespace) -> str:
+    """'' when --week-preview / --domain-preflight and their options are used correctly (or not at all)."""
+    def given(name: str) -> bool:  # 0 counts as given (so --preflight-limit 0 is refused, not ignored)
+        value = getattr(args, name, None)
+        return value is not None and value is not False and value != "" and value != []
+
+    for option, owner in _TOOL_ONLY.items():
+        if given(option) and not given(owner):
+            return f"--{option.replace('_', '-')} only works with --{owner.replace('_', '-')}."
+    tools = [name for name in _TOOL_OPTIONS if given(name)]
+    if not tools:
+        return ""
+    if len(tools) > 1:
+        return "--week-preview and --domain-preflight run separately."
+    other = [name for name in _NOT_WITH_TOOLS if given(name)]
+    if getattr(args, "reel_count", 3) != 3:
+        other.append("reel_count")
+    if other:
+        return (f"--{tools[0].replace('_', '-')} cannot be combined with "
+                + ", ".join("--" + n.replace("_", "-") for n in other) + ".")
+    if given("preflight_limit") and args.preflight_limit < 1:
+        return "--preflight-limit must be 1 or more."
+    if given("week_start"):
+        try:
+            date.fromisoformat(args.week_start)  # the same parser --week-preview uses, so a value that passes here works there
+        except ValueError:
+            return "--week-start must be a date like 2026-12-14."
     return ""
 
 
@@ -273,14 +323,15 @@ def _remember_alerted(tracker: ledger.Tracker, lesson_id: str, keys: list[str]) 
             return
 
 
-def _open_slot(config: Config, now: datetime, slot: str, pillar: Pillar, force: bool) -> ledger.Tracker | None:
-    """Look the slot up in the ledger before any work. Returns its tracker, or None when this run must not post."""
+def _open_slot(config: Config, now: datetime, slot: str, pillar: Pillar, force: bool, label_for=None) -> ledger.Tracker | None:
+    """Look the slot up in the ledger before any work. Returns its tracker, or None when this run must not post.
+    `label_for` names the post type of a missed slot (P1.2c-1: the same choice as the run's own schedule)."""
     path = os.getenv("LEDGER_PATH", "").strip() or ledger.DEFAULT_PATH
     records = ledger.load(path)
     trigger = ledger.trigger_from_env()
     sid = ledger.slot_id(to_ist(now).date(), slot)
 
-    missed = ledger.find_missed(records, now)
+    missed = ledger.find_missed(records, now, label_for=label_for)
     if missed:
         ledger.save(path, records)
         names = "\n".join("• " + html.escape(ledger.describe(record)) for record in missed)
@@ -619,6 +670,17 @@ def load_curriculum() -> curriculum.Curriculum:
     return curriculum.load(os.getenv("CURRICULUM_PATH", "").strip() or curriculum.DEFAULT_PATH)
 
 
+def _plan_curriculum() -> curriculum.Curriculum | None:
+    """The curriculum for choosing the slot's post type (P1.2c-1). None when it cannot be read: the run then uses the
+    legacy schedule, exactly as before P1.2c, and never stops for this."""
+    try:
+        return load_curriculum()
+    except Exception as exc:
+        log.warning("Could not read the curriculum for the weekly plan (%s: %s); using the legacy schedule.",
+                    type(exc).__name__, exc)
+        return None
+
+
 def _ledger_records(tracker: ledger.Tracker | None) -> list:
     if tracker is not None:
         return tracker.records
@@ -943,7 +1005,7 @@ def _resolve_lesson(args: argparse.Namespace) -> int:
 
 def _curriculum_report() -> int:
     """Read-only: load the curriculum and history and print the report. Needs no credentials, uses no network,
-    writes nothing. No posting run reads the curriculum yet (P1.1)."""
+    writes nothing."""
     try:
         plan = curriculum.load(os.getenv("CURRICULUM_PATH", "").strip() or curriculum.DEFAULT_PATH)
         history = history_mod.load_history(os.getenv("HISTORY_PATH", "").strip() or DEFAULT_HISTORY_PATH)
@@ -965,6 +1027,47 @@ def _curriculum_report() -> int:
     return 0
 
 
+def _week_preview(start_text: str | None, assume_live: bool) -> int:
+    """--week-preview: read-only. Reads curriculum.json, history.json and ledger.json and prints; writes nothing,
+    sends nothing, calls no model, searches nothing. Exit 0, or 1 when the plan has missing or invalid entries."""
+    now = datetime.now(timezone.utc)
+    problem_reading = ""
+    try:
+        plan = load_curriculum()
+    except Exception as exc:
+        plan, problem_reading = None, f"{type(exc).__name__}: {exc}"
+    try:
+        history = history_mod.load_history(os.getenv("HISTORY_PATH", "").strip() or DEFAULT_HISTORY_PATH)
+        records = ledger.load(os.getenv("LEDGER_PATH", "").strip() or ledger.DEFAULT_PATH)
+    except (OSError, ValueError) as exc:
+        log.warning("Lesson state left out: history or ledger could not be read (%s).", exc)
+        history, records = [], []
+    text, problems = weekpreview.render(plan, weekpreview.week_start(start_text, now), history, records,
+                                        assume_live=assume_live, now=now, problem_reading=problem_reading)
+    print(text)
+    return 1 if problems else 0
+
+
+def _domain_preflight(limit: int | None) -> int:
+    """--domain-preflight: one Tavily search per lesson, limited to its official domains. Writes nothing and sends
+    nothing. Needs only TAVILY_API_KEY (TAVILY_API_KEY_2 as backup). Exit 0 when every checked lesson passed, else 1."""
+    try:
+        plan = load_curriculum()
+    except Exception as exc:
+        log.error("Could not read the curriculum: %s", exc)
+        return 2
+    keys = tuple(dict.fromkeys(k for k in (os.getenv("TAVILY_API_KEY", "").strip(), os.getenv("TAVILY_API_KEY_2", "").strip()) if k))
+    if not keys:
+        log.error("--domain-preflight needs TAVILY_API_KEY. Nothing was searched.")
+        return 2
+    count = min(limit, plan.lesson_count) if limit else plan.lesson_count
+    print(f"Domain pre-flight: {count} lesson(s), one Tavily search each (advanced depth). Read-only.")
+    from autopost.research import KeyPool
+    checks = preflight.run(plan, KeyPool.from_keys(keys), limit)
+    print(preflight.report(checks))
+    return 0 if all(c.passed for c in checks) else 1
+
+
 def run() -> int:
     try:
         from dotenv import load_dotenv
@@ -974,10 +1077,14 @@ def run() -> int:
         pass
 
     args = parse_args()
-    problem = start_here_problem(args) or resolve_problem(args)
+    problem = tool_problem(args) or start_here_problem(args) or resolve_problem(args)
     if problem:
         log.error("%s Nothing was sent.", problem)
         return 2
+    if args.week_preview:
+        return _week_preview(args.week_start, args.assume_live)
+    if args.domain_preflight:
+        return _domain_preflight(args.preflight_limit)
     if args.start_here:
         return _start_here(args.publish)
     if args.resolve_lesson is not None:
@@ -1013,7 +1120,9 @@ def run() -> int:
 
     now = datetime.now(timezone.utc)
     slot = forced_slot or slot_for(now)
-    pillar = PILLARS[forced_pillar] if forced_pillar else pillar_for(now, slot)
+    # P1.2c-1: the legacy SLOT_SCHEDULE while weekly_plan.status is "proposed" (unchanged behaviour); the plan once live.
+    plan = _plan_curriculum()
+    pillar = PILLARS[forced_pillar] if forced_pillar else schedule.schedule_for(now, slot, plan)
     if pillar.track:
         problem = lesson_run_problem(dry_run)
         if problem:
@@ -1028,7 +1137,7 @@ def run() -> int:
     secrets = _secret_values(config)
     try:
         if not dry_run:  # a dry run publishes nothing, so it never touches the ledger
-            tracker = _open_slot(config, now, slot, pillar, force)
+            tracker = _open_slot(config, now, slot, pillar, force, label_for=schedule.labeller(plan))
             if tracker is None:
                 return 0
         return _execute(config, dry_run, now, slot, pillar, tracker)

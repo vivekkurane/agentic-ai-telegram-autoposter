@@ -192,11 +192,21 @@ def mark(record: dict, status: str, now: datetime, **fields) -> None:
                   **{k: v for k, v in fields.items() if v not in (None, "")})
 
 
-def find_missed(records: list[dict], now: datetime) -> list[dict]:
+def find_missed(records: list[dict], now: datetime, label_for=None) -> list[dict]:
     """Add a 'missed' record for every recent slot whose window closed with no run, and return the new ones.
 
     Counting starts at the first slot the ledger knows, so slots from before the ledger existed are not reported.
+    `label_for(slot_time, slot) -> Pillar` names the post type a missed slot would have had (P1.2c-1, D4: the run passes
+    `schedule.labeller`). Without it, or if it fails, the legacy `pillar_for` is used: a label never stops a run.
     """
+    def label(when: datetime, slot: str) -> str:
+        if label_for is not None:
+            try:
+                return label_for(when, slot).key
+            except Exception:
+                pass
+        return pillar_for(when, slot).key
+
     slots = slot_records(records)
     known = [r for r in slots if r.get("date") and r.get("slot") in SLOTS]
     if not known:
@@ -213,7 +223,7 @@ def find_missed(records: list[dict], now: datetime) -> list[dict]:
             sid = slot_id(day, slot)
             if find(slots, sid) is None:
                 missed.append({
-                    "slot_id": sid, "date": day.isoformat(), "slot": slot, "pillar": pillar_for(slot_time(day, slot), slot).key,
+                    "slot_id": sid, "date": day.isoformat(), "slot": slot, "pillar": label(slot_time(day, slot), slot),
                     "status": MISSED, "attempts": 0, "updated_at": _stamp(now), "reason": "No run started in this slot's window.",
                 })
     # Only the slot part is re-sorted; lesson and quarantine records keep their place and are never dropped.
