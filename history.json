@@ -550,5 +550,16 @@
     "message_id": 59,
     "entry_id": "2026-12-13-1000-IST+2/49017981072/1/published",
     "kind": "survey"
+  },
+  {
+    "date": "2026-12-13",
+    "slot": "pm",
+    "pillar": "poll",
+    "headline": "In a bounded LangGraph agent loop, which condition should route the run to the escalate path?",
+    "urls": [],
+    "status": "published",
+    "message_id": 60,
+    "entry_id": "2026-12-13-1900-IST/49133492779/1/published",
+    "kind": "quiz"
   }
 ]

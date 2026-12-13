@@ -187,13 +187,15 @@
     "slot": "pm",
     "attempts": 1,
     "pillar": "poll",
-    "status": "publishing",
+    "status": "published",
     "trigger": "manual",
     "run_id": "49133492779",
     "started_at": "2026-12-13T21:53:50+05:30",
-    "updated_at": "2026-12-13T21:54:16+05:30",
-    "rev": 3,
+    "updated_at": "2026-12-13T21:54:19+05:30",
+    "rev": 5,
     "headline": "In a bounded LangGraph agent loop, which condition should route the run to the escalate path?",
-    "checkpoint": true
+    "checkpoint": true,
+    "send_started": "2026-12-13T21:54:18+05:30",
+    "message_id": 60
   }
 ]
