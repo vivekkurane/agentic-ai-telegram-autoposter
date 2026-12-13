@@ -561,5 +561,16 @@
     "message_id": 60,
     "entry_id": "2026-12-13-1900-IST/49133492779/1/published",
     "kind": "quiz"
+  },
+  {
+    "date": "2026-12-13",
+    "slot": "pm",
+    "pillar": "poll",
+    "headline": "How do you mainly check the quality of your LLM or agent outputs before shipping changes?",
+    "urls": [],
+    "status": "published",
+    "message_id": 61,
+    "entry_id": "2026-12-13-1900-IST+2/49133958433/1/published",
+    "kind": "survey"
   }
 ]

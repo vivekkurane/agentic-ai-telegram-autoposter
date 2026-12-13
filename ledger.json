@@ -204,13 +204,15 @@
     "slot": "pm",
     "attempts": 1,
     "pillar": "poll",
-    "status": "publishing",
+    "status": "published",
     "trigger": "manual",
     "run_id": "49133958433",
     "started_at": "2026-12-13T21:58:21+05:30",
-    "updated_at": "2026-12-13T21:58:43+05:30",
-    "rev": 3,
+    "updated_at": "2026-12-13T21:58:45+05:30",
+    "rev": 5,
     "headline": "How do you mainly check the quality of your LLM or agent outputs before shipping changes?",
-    "checkpoint": true
+    "checkpoint": true,
+    "send_started": "2026-12-13T21:58:45+05:30",
+    "message_id": 61
   }
 ]
