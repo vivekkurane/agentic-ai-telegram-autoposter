@@ -20,6 +20,7 @@ import requests
 
 import main
 from autopost import ledger as L
+from tests.eventenv import schedule_env
 from autopost import publisher
 from autopost.approval import Decision
 from autopost.cheatsheet import CheatSheetDraft
@@ -670,6 +671,8 @@ class WireFlowCase(unittest.TestCase):
     def run_main(self, at=None, trigger="schedule", force=False) -> int:
         self.now = at or self.now
         env = {"GITHUB_EVENT_NAME": trigger, "FORCE_EXTRA": "true" if force else ""}
+        if trigger == "schedule":  # P1.2c: the payload of the cron that is on time at this moment
+            env.update(schedule_env(self.tmp.name, self.now))
         with mock.patch.dict(os.environ, env), self.assertLogs(level="INFO") as logs, mock.patch("builtins.print"):
             code = main.run()
         self.logs += logs.output

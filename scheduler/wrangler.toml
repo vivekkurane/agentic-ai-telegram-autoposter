@@ -1,0 +1,20 @@
+# Cloudflare Worker for the Autopost external scheduler (P1.2c Option B). See README.md in this folder.
+# Nothing here is secret. The GitHub token is a Worker secret (`wrangler secret put GH_DISPATCH_TOKEN`), never a var.
+name = "autopost-scheduler"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false   # no public URL: the Worker has no fetch() handler and only runs on its Cron Trigger
+
+[triggers]
+# UTC. 04:30, 08:30, 13:30 = 10:00, 14:00, 19:00 IST (the slots); minute 45 = the retry 15 minutes later.
+# One cron expression = one of the account's Cron Triggers.
+crons = ["30,45 4,8,13 * * *"]
+
+[vars]
+GH_REPO = "vivekkurane/agentic-ai-telegram-autoposter"
+GH_WORKFLOW = "autopost.yml"
+GH_REF = "main"
+# Dry run until this is changed to "true" after a successful dry-run day (README.md, "Go live").
+LIVE = "false"
+# In dry-run mode the 15-minute retry is not sent unless this is "true" (each dry run drafts a post).
+DRY_RUN_RETRY = "false"

@@ -16,6 +16,7 @@ from unittest import mock
 
 import main
 from autopost import ledger as L
+from tests.eventenv import fixed_clock, schedule_env
 from autopost import lessons, notes_page
 from autopost.approval import Decision
 from autopost.config import load_config
@@ -403,7 +404,10 @@ class ManualRunsMR(LessonFlowCase):
 
 class RunGuardsD6D9(LessonFlowCase):
     def run_main(self, *argv):
-        with mock.patch.object(main.sys, "argv", ["main.py", *argv]):
+        # P1.2c: at NOW (Monday 10:05 IST); a scheduled run carries the payload of its cron (30 4, 5 min late).
+        event = schedule_env(self.tmp, NOW) if os.environ.get("GITHUB_EVENT_NAME") == "schedule" else {}
+        with mock.patch.object(main.sys, "argv", ["main.py", *argv]), mock.patch.object(main, "datetime", fixed_clock(NOW)), \
+                mock.patch.dict(os.environ, event):
             return main.run()
 
     def assert_nothing_happened(self):
@@ -434,7 +438,10 @@ class RunGuardsLive(LessonFlowCase):
     live = True
 
     def run_main(self, *argv):
-        with mock.patch.object(main.sys, "argv", ["main.py", *argv]):
+        # P1.2c: at NOW (Monday 10:05 IST); a scheduled run carries the payload of its cron (30 4, 5 min late).
+        event = schedule_env(self.tmp, NOW) if os.environ.get("GITHUB_EVENT_NAME") == "schedule" else {}
+        with mock.patch.object(main.sys, "argv", ["main.py", *argv]), mock.patch.object(main, "datetime", fixed_clock(NOW)), \
+                mock.patch.dict(os.environ, event):
             return main.run()
 
     def test_d9_1_a_live_plan_still_publishes_only_from_github_actions(self):

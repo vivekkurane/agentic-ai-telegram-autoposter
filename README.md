@@ -120,6 +120,35 @@ python main.py --ledger-report
 prints the slots of the last 7 days with their status and how late each run started. `LEDGER_PATH` overrides
 the file location.
 
+### Late GitHub crons and the external scheduler (P1.2c)
+
+In December 2026 GitHub delivered every scheduled event 15 to 17 hours after its cron time
+(`preview/cron-delay-root-cause.md`). Two parts fix that:
+
+- **Late events post nothing (Option A, `autopost/eventslot.py`).** A cron run reads its cron from the event
+  payload and works out which slot and which day it was meant for (`30 4` and `10 5` = 10:00, `30 8` and `10 9`
+  = 14:00, `30 13` and `10 14` = 19:00 IST). It goes ahead only if it arrived at most 90 minutes late (and at
+  most 10 minutes early) and before the slot's window closed, measured when `main.py` starts (so checkout,
+  install and tests count). Otherwise it logs "… arrived … late (limit 90 min); ignored. Nothing to do.",
+  records slots whose window closed with no run as `missed` (one silent note), and ends successfully. A late
+  event never takes a later day's slot (one almost exactly a day late looks like the next day's on-time event
+  and counts as that one; the ledger still allows one post per slot). A cron run whose payload cannot be read,
+  or whose cron is not one of the six, fails, so you get the failure alert.
+- **On-time runs (Option B, `scheduler/`).** A free Cloudflare Worker calls *Run workflow* through the GitHub
+  API at 10:00, 14:00 and 19:00 IST, and again 15 minutes later, with the input `scheduled_slot`. Such a run is
+  checked the same way and is treated like a scheduled run (posting hours, no second offer of an expired slot,
+  the retry limit, no "already handled" note). The ledger turns the second trigger into a no-op. It starts as a
+  dry run until `LIVE` is switched on. Setup, token rotation and rollback: [scheduler/README.md](scheduler/README.md).
+
+- **The gate job.** The workflow's first job (`gate`, standard library only, no secrets) runs the same check
+  before the posting job joins its one-at-a-time queue. A late run that has nothing to record ends there in
+  seconds, so it can never replace or delay an on-time run waiting in the queue. If the gate fails for any
+  reason, the posting job runs and decides by itself, as before.
+
+The GitHub crons stay as they are, as backup monitors: their late runs post nothing but still report missed
+slots. A run you start by hand without `scheduled_slot` works exactly as before. `scheduled_slot` is for the
+Worker; leave it at `none`.
+
 ## Curriculum and lesson posts (P1.1, P1.2a)
 
 `curriculum.json` is the channel's learning plan:

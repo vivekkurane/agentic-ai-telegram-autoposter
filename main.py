@@ -18,7 +18,7 @@ from autopost import growth
 from autopost import history as history_mod
 from autopost import claim as claim_mod
 from autopost import curriculum, instagram, ledger, ledgerdoc, lessondraft, lessonrec, lessons, notes_page, practice, resolve, sharing, starthere
-from autopost import preflight, schedule, weekpreview
+from autopost import eventslot, preflight, schedule, weekpreview
 from autopost.affiliates import DEFAULT_PATH as DEFAULT_AFFILIATES_PATH
 from autopost.affiliates import load_affiliates, with_affiliate
 from autopost.alerts import notify_failure
@@ -323,20 +323,49 @@ def _remember_alerted(tracker: ledger.Tracker, lesson_id: str, keys: list[str]) 
             return
 
 
-def _open_slot(config: Config, now: datetime, slot: str, pillar: Pillar, force: bool, label_for=None) -> ledger.Tracker | None:
-    """Look the slot up in the ledger before any work. Returns its tracker, or None when this run must not post.
-    `label_for` names the post type of a missed slot (P1.2c-1: the same choice as the run's own schedule)."""
-    path = os.getenv("LEDGER_PATH", "").strip() or ledger.DEFAULT_PATH
-    records = ledger.load(path)
-    trigger = ledger.trigger_from_env()
-    sid = ledger.slot_id(to_ist(now).date(), slot)
+def _ledger_path() -> str:
+    return os.getenv("LEDGER_PATH", "").strip() or ledger.DEFAULT_PATH
 
+
+def _note_missed(config: Config, path: str, records: list[dict], now: datetime, label_for=None) -> list[dict]:
+    """Record every recent slot whose window closed with no run, and tell the admin once (silently)."""
     missed = ledger.find_missed(records, now, label_for=label_for)
     if missed:
         ledger.save(path, records)
         names = "\n".join("• " + html.escape(ledger.describe(record)) for record in missed)
         log.warning("Missed slots: %s", ", ".join(record["slot_id"] for record in missed))
         _tell_admin(config, f"⚠️ Missed, nothing was posted (no run started in time):\n{names}", silent=True)
+    return missed
+
+
+def _ignore_stale_event(config: Config, event: eventslot.SlotEvent, now: datetime, dry_run: bool, label_for=None) -> int:
+    """A scheduled event that arrived too late (or too early) posts nothing (P1.2c Option A).
+
+    It only records slots whose window closed with no run, with one silent note to the admin; a slot that is merely
+    late, or already handled, gets no note. A dry run touches nothing.
+    """
+    log.warning("%s Nothing to do.", event.describe())
+    if dry_run:
+        return 0
+    try:
+        _note_missed(config, _ledger_path(), ledger.load(_ledger_path()), now, label_for)
+    except Exception as exc:  # the workflow's failure alert reports it
+        log.error("Could not check the ledger for missed slots: %s", redact(f"{type(exc).__name__}: {exc}", _secret_values(config)))
+        return 1
+    return 0
+
+
+def _open_slot(config: Config, now: datetime, slot: str, pillar: Pillar, force: bool, label_for=None,
+               day: date | None = None) -> ledger.Tracker | None:
+    """Look the slot up in the ledger before any work. Returns its tracker, or None when this run must not post.
+    `label_for` names the post type of a missed slot (P1.2c-1: the same choice as the run's own schedule). `day` is
+    the slot's IST date when a scheduled event named it (P1.2c Option A); otherwise today's."""
+    path = _ledger_path()
+    records = ledger.load(path)
+    trigger = ledger.trigger_from_env()
+    sid = ledger.slot_id(day or to_ist(now).date(), slot)
+
+    _note_missed(config, path, records, now, label_for)
 
     verdict = ledger.decide(records, sid, trigger=trigger, now=now, force=force)
     if not verdict.run:
@@ -351,7 +380,7 @@ def _open_slot(config: Config, now: datetime, slot: str, pillar: Pillar, force: 
                     f"⚠️ {html.escape(verdict.reason)} It was not posted again. Check the channel. "
                     "To post it anyway, run the workflow by hand with extra_post ticked.",
                 )
-        elif trigger != ledger.SCHEDULE:
+        elif trigger not in ledger.SCHEDULED_TRIGGERS:  # a person asked for this run: say why nothing happened
             _tell_admin(
                 config,
                 f"ℹ️ {html.escape(verdict.reason)} Nothing was posted. For a deliberate extra post, run it again with "
@@ -1119,9 +1148,23 @@ def run() -> int:
         return 2
 
     now = datetime.now(timezone.utc)
-    slot = forced_slot or slot_for(now)
+    # P1.2c Option A + B: a GitHub cron event or an external scheduler dispatch names its own slot and date, and is
+    # ignored when it arrived too late. A run without such an event (a person's dispatch, a laptop) is unchanged.
+    try:
+        event = eventslot.from_env(os.environ, now)
+    except eventslot.EventError as exc:
+        log.error("%s Nothing was sent.", exc)
+        return 2
+    if event is not None and forced_slot and forced_slot != event.slot:
+        log.error("FORCE_SLOT=%s does not match the slot of this %s event (%s). Nothing was sent.", forced_slot, event.kind, event.slot)
+        return 2
+    slot = event.slot if event is not None else (forced_slot or slot_for(now))
     # P1.2c-1: the legacy SLOT_SCHEDULE while weekly_plan.status is "proposed" (unchanged behaviour); the plan once live.
     plan = _plan_curriculum()
+    if event is not None and not event.accepted:
+        return _ignore_stale_event(config, event, now, dry_run, label_for=schedule.labeller(plan))
+    # An accepted event's slot date is always today's IST date (every slot window closes by 23:30 the same day), so
+    # its pillar is the same as for any other run at this moment.
     pillar = PILLARS[forced_pillar] if forced_pillar else schedule.schedule_for(now, slot, plan)
     if pillar.track:
         problem = lesson_run_problem(dry_run)
@@ -1132,12 +1175,15 @@ def run() -> int:
         "Slot: %s (%s IST) | pillar: %s (%s) | model: %s | dry_run=%s | approval=%s",
         slot, SLOT_LABEL[slot], pillar.key, pillar.name, config.model, dry_run, config.require_approval,
     )
+    if event is not None:
+        log.info("%s", event.describe())
 
     tracker: ledger.Tracker | None = None
     secrets = _secret_values(config)
     try:
         if not dry_run:  # a dry run publishes nothing, so it never touches the ledger
-            tracker = _open_slot(config, now, slot, pillar, force, label_for=schedule.labeller(plan))
+            day = {"day": event.day} if event is not None else {}  # a run without an event: exactly as before
+            tracker = _open_slot(config, now, slot, pillar, force, label_for=schedule.labeller(plan), **day)
             if tracker is None:
                 return 0
         return _execute(config, dry_run, now, slot, pillar, tracker)

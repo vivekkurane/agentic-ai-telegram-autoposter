@@ -159,11 +159,13 @@ class WorkflowTests(unittest.TestCase):
     def test_the_checkout_reads_the_branch_tip_when_the_job_starts(self):
         # Without a ref, actions/checkout uses the commit from when the run was queued. A run that waited behind
         # another one would then miss that run's saved ledger and could offer the same slot again.
+        # P1.2c: two checkouts (the gate job's and the posting job's); both read the branch tip.
         checkouts = re.findall(r"- uses: actions/checkout@\S+\n((?:[ \t]+.*\n)*)", self.text)
-        self.assertEqual(len(checkouts), 1)
-        self.assertRegex(checkouts[0], r"(?m)^\s+with:\s*$")
-        self.assertRegex(checkouts[0], r"(?m)^\s+ref: \$\{\{ github\.ref_name \}\}\s*$")
-        self.assertNotRegex(checkouts[0], r"github\.sha")
+        self.assertEqual(len(checkouts), 2)
+        for checkout in checkouts:
+            self.assertRegex(checkout, r"(?m)^\s+with:\s*$")
+            self.assertRegex(checkout, r"(?m)^\s+ref: \$\{\{ github\.ref_name \}\}\s*$")
+            self.assertNotRegex(checkout, r"github\.sha")
 
     def test_the_cron_that_triggered_the_run_is_logged_right_after_checkout(self):
         start = self.text.index("- name: Show what triggered this run")

@@ -37,6 +37,11 @@ DONE = (PUBLISHED, SKIPPED, EXPIRED)  # an automatic run never touches these aga
 UNFINISHED = (STARTED, AWAITING, FAILED)  # nothing reached the channel: safe to try again
 
 SCHEDULE, MANUAL, LOCAL = "schedule", "manual", "local"
+# A dispatch by the external scheduler (scheduler/, P1.2c Option B): the workflow_dispatch `scheduled_slot` input.
+# It is treated like a GitHub cron run: posting hours, no second offer of an expired slot, the attempt limit, and no
+# "already handled" note to the admin when it finds its slot done (its 15-minute retry always does).
+EXTERNAL = "external"
+SCHEDULED_TRIGGERS = (SCHEDULE, EXTERNAL)
 
 
 def slot_id(day: date, slot: str) -> str:
@@ -64,6 +69,8 @@ def trigger_from_env(env=os.environ) -> str:
     event = (env.get("GITHUB_EVENT_NAME") or "").strip()
     if event == "schedule":
         return SCHEDULE
+    if event and (env.get("SCHEDULED_SLOT") or "").strip().lower() not in ("", "none"):
+        return EXTERNAL
     return MANUAL if event else LOCAL
 
 
@@ -129,7 +136,7 @@ class Verdict:
 
 def decide(records: list[dict], sid: str, *, trigger: str, now: datetime, force: bool = False) -> Verdict:
     """Should this run post in the slot? `force` is a deliberate extra post asked for by hand."""
-    scheduled = trigger == SCHEDULE
+    scheduled = trigger in SCHEDULED_TRIGGERS
     if scheduled and not in_posting_hours(now):
         start, end = (f"{h:02d}:{m:02d}" for h, m in (POSTING_START, POSTING_END))
         return Verdict(False, f"A scheduled run at {to_ist(now):%H:%M} IST is outside posting hours ({start} to {end} IST).")
@@ -268,7 +275,7 @@ def report(records: list[dict], now: datetime | None = None, days: int = REPORT_
         late = ""
         if delay is not None:
             late = f", started {abs(delay)} min {'late' if delay >= 0 else 'early'}"
-            if record.get("trigger") == SCHEDULE:
+            if record.get("trigger") in SCHEDULED_TRIGGERS:
                 delays.append(delay)
         extra = "".join(
             f", {label} {record[key]}" for key, label in (("trigger", "by"), ("attempts", "attempts"), ("message_id", "message")) if record.get(key)

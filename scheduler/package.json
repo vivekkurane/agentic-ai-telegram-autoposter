@@ -1,0 +1,9 @@
+{
+  "name": "autopost-scheduler",
+  "private": true,
+  "description": "Cloudflare Worker that dispatches the Autopost workflow on time (P1.2c Option B)",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

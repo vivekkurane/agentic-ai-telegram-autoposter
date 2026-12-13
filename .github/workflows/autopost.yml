@@ -33,17 +33,51 @@ on:
         description: "Post even if this slot is already handled (a deliberate extra post)"
         type: boolean
         default: false
+      scheduled_slot:
+        description: "Set only by the external scheduler (scheduler/): the slot this on-time run is for. Leave as none."
+        type: choice
+        default: none
+        options: [none, am, mid, pm]
 
 permissions:
   contents: write
 
-# One run at a time: only one getUpdates consumer may poll the bot.
-concurrency:
-  group: autopost
-  cancel-in-progress: false
-
 jobs:
+  # P1.2c: decides whether this run has anything to do BEFORE it joins the one-at-a-time queue of the posting job, so a
+  # GitHub cron event delivered hours late ends here in seconds instead of waiting in the queue (where it could replace
+  # a newer queued run, such as the external scheduler's retry) and holding it through install and tests. System
+  # Python, standard library only, no secrets, read-only (autopost/eventgate.py). It never blocks a post: if anything in
+  # it fails, `go` is unset and the posting job runs and decides by itself, exactly as before.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      go: ${{ steps.gate.outputs.go }}
+    steps:
+      - uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: ${{ github.ref_name }}
+          persist-credentials: false
+
+      - name: Decide whether this run has anything to do
+        id: gate
+        continue-on-error: true
+        env:
+          SCHEDULED_SLOT: ${{ inputs.scheduled_slot }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: python3 -m autopost.eventgate
+
   post:
+    needs: gate
+    # Runs unless the gate said there is nothing to do (a missing answer means run).
+    if: needs.gate.outputs.go != 'false'
+    # One run at a time: only one getUpdates consumer may poll the bot.
+    concurrency:
+      group: autopost
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     # Approval wait (default 60 min) plus drafting and regenerations.
     timeout-minutes: 90
@@ -60,10 +94,12 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           CRON: ${{ github.event.schedule }}
+          SCHEDULED_SLOT: ${{ inputs.scheduled_slot }}
           QUEUED_AT_COMMIT: ${{ github.sha }}
         run: |
           echo "Event: $EVENT"
           echo "Cron: ${CRON:-none (not a scheduled run)}"
+          echo "External scheduler slot: ${SCHEDULED_SLOT:-none}"
           echo "Commit when queued: $QUEUED_AT_COMMIT"
           echo "Commit checked out: $(git rev-parse HEAD)"
           echo "Started at: $(date -u '+%Y-%m-%d %H:%M UTC')"
@@ -110,6 +146,9 @@ jobs:
           FORCE_SLOT: ${{ inputs.slot }}
           FORCE_PILLAR: ${{ inputs.pillar }}
           FORCE_EXTRA: ${{ inputs.extra_post }}
+          # Set only by the external scheduler (P1.2c Option B). A cron run reads its slot from the event payload instead;
+          # either way a late event posts nothing (autopost/eventslot.py).
+          SCHEDULED_SLOT: ${{ inputs.scheduled_slot }}
           # main.py writes this file after sending its own failure alert, so the last step does not repeat it.
           AUTOPOST_ALERT_MARKER: ${{ runner.temp }}/autopost-alert-sent
           PYTHONUNBUFFERED: "1"  # live log lines even though the output also goes to a file
@@ -177,6 +216,7 @@ jobs:
           RUN_EVENT: ${{ github.event_name }}
           CRON: ${{ github.event.schedule }}
           DRY_RUN: ${{ inputs.dry_run }}
+          SCHEDULED_SLOT: ${{ inputs.scheduled_slot }}
           OUTCOME_CHECKOUT: ${{ steps.checkout.outcome }}
           OUTCOME_TRIGGER: ${{ steps.trigger.outcome }}
           OUTCOME_PYTHON: ${{ steps.python.outcome }}
