@@ -26,6 +26,7 @@ import urllib.request
 from autopost.redact import env_secrets, redact
 
 ALERT_STEP_NAME = "Tell the admin when the run failed or was cancelled"
+GATE_JOB = "gate"  # P1.2c: the job that runs before the posting job joins the queue (autopost/eventgate.py)
 MARKER_ENV = "AUTOPOST_ALERT_MARKER"  # main.py writes this file after it has sent its own failure alert
 # (step id in the workflow, the step's name there, which is also what the admin reads)
 STEPS = (
@@ -173,7 +174,11 @@ def trigger_text(env) -> str:
     cron = str(env.get("CRON", "")).strip()
     if event == "schedule":
         return f"scheduled run (cron {cron})" if cron else "scheduled run"
-    text = "manual run" if event == "workflow_dispatch" else (f"{event} run" if event else "run")
+    external = str(env.get("SCHEDULED_SLOT", "")).strip().lower()
+    if event == "workflow_dispatch" and external not in ("", "none"):
+        text = f"external scheduler run (slot {external})"
+    else:
+        text = "manual run" if event == "workflow_dispatch" else (f"{event} run" if event else "run")
     if str(env.get("DRY_RUN", "")).strip().lower() in ("1", "true", "yes", "on"):
         text += ", dry run"
     return text
@@ -326,10 +331,13 @@ def watchdog_decision(conclusion: str, jobs: list[dict] | None) -> tuple[bool, s
     if jobs is None:
         return True, "the run's steps could not be read", []
     steps = _steps(jobs)
-    if not any(step.get("conclusion") in ("success", "failure", "cancelled") for step in steps):
+    # The gate job always runs first, so "before it started" means before the posting job started (P1.2c).
+    posting = _steps([job for job in jobs if job.get("name") != GATE_JOB])
+    if not any(step.get("conclusion") in ("success", "failure", "cancelled") for step in posting):
         if conclusion == "cancelled":  # a queued run replaced by a newer one: nothing was lost
             return False, "the run was cancelled before it started", []
-        return True, "the run failed before any step started (check the workflow file and the run page)", []
+        if not any(step.get("conclusion") in ("success", "failure", "cancelled") for step in steps):
+            return True, "the run failed before any step started (check the workflow file and the run page)", []
     for step in steps:
         if step.get("name") == ALERT_STEP_NAME and step.get("conclusion") == "success":
             return False, "the run's own alert step already handled it", []
@@ -342,9 +350,9 @@ def _post_outcome(jobs: list[dict] | None) -> str | None:
     """How the posting step ended, from the run's steps: 'skipped' only when GitHub says so, else None if unknown."""
     if jobs is None:
         return None
-    steps = _steps(jobs)
+    steps = _steps([job for job in jobs if job.get("name") != GATE_JOB])  # the posting job's steps only (P1.2c)
     if not any(step.get("conclusion") in ("success", "failure", "cancelled") for step in steps):
-        return "skipped"  # no step of the run started, so the posting step cannot have run either
+        return "skipped"  # no step of the posting job started, so the posting step cannot have run either
     for step in steps:
         if step.get("name") == label("post"):
             return "skipped" if step.get("conclusion") == "skipped" else str(step.get("conclusion") or "unknown")

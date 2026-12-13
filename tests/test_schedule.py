@@ -25,6 +25,7 @@ from unittest import mock
 
 import main
 from autopost import curriculum as C
+from tests.eventenv import schedule_env
 from autopost import ledger as L
 from autopost import pillars, preflight, schedule, weekpreview
 from autopost.config import Config
@@ -330,7 +331,7 @@ class RunPicksThePillarThroughSchedule(unittest.TestCase):
         self.calls = []
         env = {"LEDGER_PATH": os.path.join(self.tmp.name, "ledger.json"), "HISTORY_PATH": os.path.join(self.tmp.name, "h.json"),
                "CURRICULUM_PATH": "", "FORCE_PILLAR": "", "FORCE_SLOT": "", "FORCE_EXTRA": "", "DRY_RUN": "",
-               "GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "schedule"}
+               "GITHUB_ACTIONS": "true", **schedule_env(self.tmp.name, FixedClock.moment)}  # P1.2c: cron 30 4, 10 min late
         for patcher in (
             mock.patch.dict(os.environ, env),
             mock.patch.object(main, "datetime", FixedClock),
@@ -345,7 +346,7 @@ class RunPicksThePillarThroughSchedule(unittest.TestCase):
         self.calls.append(("execute", slot, pillar.key, dry_run))
         return 0
 
-    def fake_open_slot(self, config, now, slot, pillar, force, label_for=None):
+    def fake_open_slot(self, config, now, slot, pillar, force, label_for=None, day=None):
         self.calls.append(("open", slot, pillar.key, label_for))
         return None  # "nothing to do": run() returns 0 without drafting
 

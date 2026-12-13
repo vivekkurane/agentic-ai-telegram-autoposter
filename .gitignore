@@ -5,3 +5,7 @@ __pycache__/
 preview/
 telegram/
 reels/
+# The external scheduler's local Wrangler files (scheduler/README.md): never committed, may hold secrets.
+scheduler/.wrangler/
+scheduler/.dev.vars
+scheduler/node_modules/

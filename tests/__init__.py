@@ -12,7 +12,9 @@ test can ever push from the real checkout, whose remote is GitHub. The guard sit
 import os
 import tempfile
 
-for _name in ("GITHUB_ACTIONS", "GITHUB_EVENT_NAME", "GITHUB_RUN_ID", "GITHUB_REF_NAME"):
+# GITHUB_EVENT_PATH and SCHEDULED_SLOT too (P1.2c): a test that sets GITHUB_EVENT_NAME must never read the runner's
+# real event payload, or an external scheduler slot, by accident.
+for _name in ("GITHUB_ACTIONS", "GITHUB_EVENT_NAME", "GITHUB_RUN_ID", "GITHUB_REF_NAME", "GITHUB_EVENT_PATH", "SCHEDULED_SLOT"):
     os.environ.pop(_name, None)
 
 from autopost import gitops  # noqa: E402 - after the environment is cleaned
