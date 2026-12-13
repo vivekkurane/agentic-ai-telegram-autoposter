@@ -132,13 +132,15 @@ class Decisions(unittest.TestCase):
 
     def test_it_runs_with_the_standard_library_only(self):
         # As in the workflow: no pip install. Any third-party import (except tzdata, which Windows needs for zoneinfo
-        # and Linux does not) fails, and the gate still answers.
+        # and Linux does not) fails, and the gate still answers. On Linux, zoneinfo asks sysconfig for TZPATH, which
+        # loads the build-specific _sysconfigdata_* module; it ships with Python but is not in stdlib_module_names.
         script = (
             "import sys, importlib.abc\n"
             "class Block(importlib.abc.MetaPathFinder):\n"
             "    def find_spec(self, name, path=None, target=None):\n"
             "        top = name.split('.')[0]\n"
-            "        if top in sys.stdlib_module_names or top in ('autopost', 'tzdata'):\n"
+            "        if (top in sys.stdlib_module_names or top in ('autopost', 'tzdata')\n"
+            "                or top.startswith('_sysconfig')):\n"
             "            return None\n"
             "        raise ImportError('blocked: ' + name)\n"
             "sys.meta_path.insert(0, Block())\n"
