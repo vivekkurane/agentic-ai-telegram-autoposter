@@ -14,7 +14,8 @@ crons = ["30,45 4,8,13 * * *"]
 GH_REPO = "vivekkurane/agentic-ai-telegram-autoposter"
 GH_WORKFLOW = "autopost.yml"
 GH_REF = "main"
-# Dry run until this is changed to "true" after a successful dry-run day (README.md, "Go live").
-LIVE = "false"
+# Live since 2026-12-14, after the Worker's dry run worked (Autopost run 49244790267). Set back to "false" to make
+# every dispatch a dry run again (README.md, "Dry-run day, then go live").
+LIVE = "true"
 # In dry-run mode the 15-minute retry is not sent unless this is "true" (each dry run drafts a post).
 DRY_RUN_RETRY = "false"

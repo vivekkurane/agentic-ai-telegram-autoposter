@@ -81,7 +81,8 @@ mode with `DRY_RUN_RETRY = "true"` that is up to 6 drafts a day instead of 3.
    Wrangler may say there is no route or workers.dev URL; that is intended (`workers_dev = false`). The Cron Trigger is
    still deployed: check it under the Worker's Settings → Triggers.
 
-   `LIVE` is `"false"` in `wrangler.toml`, so every dispatch is a dry run.
+   For a first setup, `LIVE` must be `"false"` in `wrangler.toml`, so every dispatch is a dry run. (It is `"true"`
+   in this repository since the Worker went live on 2026-12-14; set it back to `"false"` before setting it up again.)
 
 ## Dry-run day, then go live
 

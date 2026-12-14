@@ -58,7 +58,7 @@ class Times(unittest.TestCase):
 
 class SafeDefaults(unittest.TestCase):
     def test_dry_run_until_live_and_no_secret_in_the_config(self):
-        self.assertIn('LIVE = "false"', WRANGLER)
+        self.assertRegex(WRANGLER, r'(?m)^LIVE = "(true|false)"$')  # "true" only after a successful dry-run day
         self.assertIn('DRY_RUN_RETRY = "false"', WRANGLER)
         self.assertNotRegex(WRANGLER, r"(?i)token\s*=|ghp_|github_pat_")
         self.assertIn("workers_dev = false", WRANGLER)
