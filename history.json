@@ -630,5 +630,65 @@
         "coding agent"
       ]
     }
+  },
+  {
+    "date": "2026-12-14",
+    "slot": "pm",
+    "pillar": "workflows",
+    "headline": "Trace Every RAG Stage With Chunk IDs and Scores",
+    "urls": [
+      "https://dev.to/who_ai/evaluating-rag-in-production-lessons-from-building-mcp-servers-and-retrieval-systems-5138"
+    ],
+    "status": "published",
+    "message_id": 63,
+    "entry_id": "2026-12-14-1900-IST/49297726266/1/published",
+    "notes": [
+      "Retrieval metrics need gold chunk IDs: Recall@k, MRR, nDCG@k, context precision.",
+      "Report metrics per tag, such as id_lookup or multi_hop, not one average.",
+      "Use the golden set as a merge gate; use online signals to detect new failures."
+    ],
+    "try_it": "Add a trace ID to one RAG request and log retrieved chunk IDs and ranks per stage.",
+    "card": {
+      "title": "Trace Every RAG Stage, Log Chunk IDs",
+      "subtitle": "Find where quality drops, not just that it dropped",
+      "points": [
+        {
+          "head": "Label a golden set",
+          "body": "Write questions with gold chunk IDs and tags like id_lookup, no_answer, acl_sensitive.",
+          "icon": "checklist"
+        },
+        {
+          "head": "Score retrieval alone",
+          "body": "Compute Recall@k, MRR and nDCG@k per tag, so averages cannot hide weak spots.",
+          "icon": "bar_chart"
+        },
+        {
+          "head": "Trace each stage",
+          "body": "One trace ID per request; a span per stage with inputs, outputs and timing.",
+          "icon": "account_tree"
+        },
+        {
+          "head": "Close the loop",
+          "body": "Turn failures found in online review into new golden-set rows.",
+          "icon": "sync"
+        }
+      ],
+      "code": [
+        "recall_at_k(retrieved, gold, k)",
+        "reciprocal_rank(retrieved, gold)",
+        "ndcg_at_k(retrieved, relevance, k)"
+      ],
+      "flow": [
+        "Rewrite",
+        "Retrieve",
+        "Fuse",
+        "Rerank",
+        "Generate"
+      ],
+      "highlight": [
+        "Trace",
+        "Chunk IDs"
+      ]
+    }
   }
 ]

@@ -248,13 +248,15 @@
     "slot": "pm",
     "attempts": 1,
     "pillar": "workflows",
-    "status": "publishing",
+    "status": "published",
     "trigger": "external",
     "run_id": "49297726266",
     "started_at": "2026-12-14T19:02:47+05:30",
-    "updated_at": "2026-12-14T19:20:56+05:30",
-    "rev": 3,
+    "updated_at": "2026-12-14T19:20:58+05:30",
+    "rev": 5,
     "headline": "Trace Every RAG Stage With Chunk IDs and Scores",
-    "checkpoint": true
+    "checkpoint": true,
+    "send_started": "2026-12-14T19:20:57+05:30",
+    "message_id": 63
   }
 ]
