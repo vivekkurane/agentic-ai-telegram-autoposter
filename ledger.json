@@ -231,5 +231,30 @@
     "checkpoint": true,
     "send_started": "2026-12-14T11:29:40+05:30",
     "message_id": 62
+  },
+  {
+    "slot_id": "2026-12-14-1400-IST",
+    "date": "2026-12-14",
+    "slot": "mid",
+    "pillar": "research",
+    "status": "missed",
+    "attempts": 0,
+    "updated_at": "2026-12-14T19:02:47+05:30",
+    "reason": "No run started in this slot's window."
+  },
+  {
+    "slot_id": "2026-12-14-1900-IST",
+    "date": "2026-12-14",
+    "slot": "pm",
+    "attempts": 1,
+    "pillar": "workflows",
+    "status": "publishing",
+    "trigger": "external",
+    "run_id": "49297726266",
+    "started_at": "2026-12-14T19:02:47+05:30",
+    "updated_at": "2026-12-14T19:20:56+05:30",
+    "rev": 3,
+    "headline": "Trace Every RAG Stage With Chunk IDs and Scores",
+    "checkpoint": true
   }
 ]
