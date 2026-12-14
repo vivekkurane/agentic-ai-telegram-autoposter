@@ -572,5 +572,63 @@
     "message_id": 61,
     "entry_id": "2026-12-13-1900-IST+2/49133958433/1/published",
     "kind": "survey"
+  },
+  {
+    "date": "2026-12-14",
+    "slot": "am",
+    "pillar": "repos",
+    "headline": "OpenAgentd: Open-Source Desktop Coding Agent You Can Audit",
+    "urls": [
+      "https://github.com/lthoangg/openagentd"
+    ],
+    "status": "published",
+    "message_id": 62,
+    "entry_id": "2026-12-14-1000-IST/49222522781/1/published",
+    "notes": [
+      "Plan tab: comment on the plan, then Approve before the agent builds.",
+      "Subagents run in the same folder, their own worktree, or another repo.",
+      "Headless CLI: agentd run works in scripts and CI, with piped input."
+    ],
+    "try_it": "curl -fsSL https://openagentd.dev/install.sh | sh -s -- --cli",
+    "card": {
+      "title": "OpenAgentd: a coding agent that shows its work",
+      "subtitle": "Desktop app, bring your own model, sessions stay on your machine",
+      "points": [
+        {
+          "head": "Plan first",
+          "body": "Agent writes a plan in the Plan tab; comment on passages, then Approve.",
+          "icon": "checklist"
+        },
+        {
+          "head": "Subagents",
+          "body": "Focused jobs go to copies of itself, each a separate chat with its own report.",
+          "icon": "account_tree"
+        },
+        {
+          "head": "Watch every step",
+          "body": "See each tool call, diff, terminal command and what each turn cost.",
+          "icon": "visibility"
+        },
+        {
+          "head": "Phone and CLI",
+          "body": "Scan a QR code to approve or stop from your phone; agentd runs in CI.",
+          "icon": "terminal"
+        }
+      ],
+      "code": [
+        "agentd run \"Summarize this project\"",
+        "agentd server start"
+      ],
+      "flow": [
+        "Plan",
+        "Approve",
+        "Edit and run",
+        "Review diff"
+      ],
+      "highlight": [
+        "OpenAgentd",
+        "coding agent"
+      ]
+    }
   }
 ]

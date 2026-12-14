@@ -221,13 +221,15 @@
     "slot": "am",
     "attempts": 1,
     "pillar": "repos",
-    "status": "publishing",
+    "status": "published",
     "trigger": "manual",
     "run_id": "49222522781",
     "started_at": "2026-12-14T11:23:27+05:30",
-    "updated_at": "2026-12-14T11:29:39+05:30",
-    "rev": 3,
+    "updated_at": "2026-12-14T11:29:41+05:30",
+    "rev": 5,
     "headline": "OpenAgentd: Open-Source Desktop Coding Agent You Can Audit",
-    "checkpoint": true
+    "checkpoint": true,
+    "send_started": "2026-12-14T11:29:40+05:30",
+    "message_id": 62
   }
 ]
