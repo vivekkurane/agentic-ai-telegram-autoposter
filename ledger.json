@@ -258,5 +258,20 @@
     "checkpoint": true,
     "send_started": "2026-12-14T19:20:57+05:30",
     "message_id": 63
+  },
+  {
+    "slot_id": "2026-12-15-1000-IST",
+    "date": "2026-12-15",
+    "slot": "am",
+    "attempts": 1,
+    "pillar": "workflows",
+    "status": "publishing",
+    "trigger": "external",
+    "run_id": "49463587803",
+    "started_at": "2026-12-15T10:03:57+05:30",
+    "updated_at": "2026-12-15T10:05:12+05:30",
+    "rev": 3,
+    "headline": "Enforce RAG Permissions With Pre-Retrieval Metadata Filters",
+    "checkpoint": true
   }
 ]
