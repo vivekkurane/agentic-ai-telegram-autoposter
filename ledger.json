@@ -292,5 +292,20 @@
     "checkpoint": true,
     "send_started": "2026-12-15T14:20:52+05:30",
     "message_id": 65
+  },
+  {
+    "slot_id": "2026-12-15-1900-IST",
+    "date": "2026-12-15",
+    "slot": "pm",
+    "attempts": 1,
+    "pillar": "interview",
+    "status": "publishing",
+    "trigger": "external",
+    "run_id": "49551585569",
+    "started_at": "2026-12-15T19:03:12+05:30",
+    "updated_at": "2026-12-15T19:47:43+05:30",
+    "rev": 3,
+    "headline": "Interview prep: RAG security, tracing and judges",
+    "checkpoint": true
   }
 ]
