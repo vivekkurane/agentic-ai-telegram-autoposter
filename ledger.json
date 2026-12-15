@@ -282,13 +282,15 @@
     "slot": "mid",
     "attempts": 1,
     "pillar": "research",
-    "status": "publishing",
+    "status": "published",
     "trigger": "external",
     "run_id": "49498035035",
     "started_at": "2026-12-15T14:02:58+05:30",
-    "updated_at": "2026-12-15T14:20:51+05:30",
-    "rev": 3,
+    "updated_at": "2026-12-15T14:20:54+05:30",
+    "rev": 5,
     "headline": "CoWISE: Train Agents and World Models Together",
-    "checkpoint": true
+    "checkpoint": true,
+    "send_started": "2026-12-15T14:20:52+05:30",
+    "message_id": 65
   }
 ]

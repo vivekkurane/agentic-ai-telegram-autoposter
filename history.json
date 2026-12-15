@@ -749,5 +749,54 @@
         "Before Retrieval"
       ]
     }
+  },
+  {
+    "date": "2026-12-15",
+    "slot": "mid",
+    "pillar": "research",
+    "headline": "CoWISE: Train Agents and World Models Together",
+    "urls": [
+      "https://github.com/HKUST-KnowComp/CoWISE"
+    ],
+    "status": "published",
+    "message_id": 65,
+    "entry_id": "2026-12-15-1400-IST/49498035035/1/published",
+    "notes": [
+      "World model learns five forms: full state, state change, facts, summary, code.",
+      "Agent proposes an action, world model predicts outcome, agent keeps or revises it.",
+      "Shared backbone makes the agent robust to noisy observations, even without the world model."
+    ],
+    "try_it": "Open the CoWISE repo and read how cold-start data describes one transition in several forms.",
+    "card": {
+      "title": "CoWISE: Agents That Learn From World Models",
+      "subtitle": "Task outcome decides what the world model should predict",
+      "points": [
+        {
+          "head": "Cold start on many forms",
+          "body": "World model learns full states, state changes, facts, summaries and code.",
+          "icon": "school"
+        },
+        {
+          "head": "Predict the outcome",
+          "body": "The agent proposes an action and the world model predicts its result.",
+          "icon": "psychology"
+        },
+        {
+          "head": "Keep or revise",
+          "body": "The agent keeps or changes the action. Task success rewards helpful predictions.",
+          "icon": "compare_arrows"
+        },
+        {
+          "head": "Share one backbone",
+          "body": "The agent also learns to find key facts in real, noisy observations.",
+          "icon": "layers"
+        }
+      ],
+      "code": [],
+      "highlight": [
+        "CoWISE",
+        "World Models"
+      ]
+    }
   }
 ]
