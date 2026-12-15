@@ -299,13 +299,15 @@
     "slot": "pm",
     "attempts": 1,
     "pillar": "interview",
-    "status": "publishing",
+    "status": "published",
     "trigger": "external",
     "run_id": "49551585569",
     "started_at": "2026-12-15T19:03:12+05:30",
-    "updated_at": "2026-12-15T19:47:43+05:30",
-    "rev": 3,
+    "updated_at": "2026-12-15T19:47:47+05:30",
+    "rev": 5,
     "headline": "Interview prep: RAG security, tracing and judges",
-    "checkpoint": true
+    "checkpoint": true,
+    "send_started": "2026-12-15T19:47:45+05:30",
+    "message_id": 66
   }
 ]

@@ -798,5 +798,15 @@
         "World Models"
       ]
     }
+  },
+  {
+    "date": "2026-12-15",
+    "slot": "pm",
+    "pillar": "interview",
+    "headline": "Interview prep: RAG security, tracing and judges",
+    "urls": [],
+    "status": "published",
+    "message_id": 66,
+    "entry_id": "2026-12-15-1900-IST/49551585569/1/published"
   }
 ]
