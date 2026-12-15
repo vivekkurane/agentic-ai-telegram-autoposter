@@ -690,5 +690,64 @@
         "Chunk IDs"
       ]
     }
+  },
+  {
+    "date": "2026-12-15",
+    "slot": "am",
+    "pillar": "workflows",
+    "headline": "Enforce RAG Permissions With Pre-Retrieval Metadata Filters",
+    "urls": [
+      "https://techsnap.in/datasnap/blogs/rag-vs-fine-tuning-vs-long-context-llms-production-ai-architecture-chunking-evaluation"
+    ],
+    "status": "published",
+    "message_id": 64,
+    "entry_id": "2026-12-15-1000-IST/49463587803/1/published",
+    "notes": [
+      "Store tenant_id and access_groups as indexed metadata on every chunk.",
+      "Pass the filter in the vector query with $eq and $in operators.",
+      "Prompt rules like 'only show user X documents' are not a security control."
+    ],
+    "try_it": "Add tenant_id and access_groups metadata to your chunks, then filter on them in every vector query.",
+    "card": {
+      "title": "Filter RAG Permissions Before Retrieval",
+      "subtitle": "Enforce access control in the vector query, not in the prompt",
+      "points": [
+        {
+          "head": "Index access metadata",
+          "body": "Store tenant, group and role IDs as indexed fields on each chunk.",
+          "icon": "storage"
+        },
+        {
+          "head": "Filter inside the query",
+          "body": "Pass tenant_id and access_groups as a hard filter with top_k=40.",
+          "icon": "filter_alt"
+        },
+        {
+          "head": "Never trust the prompt",
+          "body": "Prompt instructions about who can read what are not enforcement.",
+          "icon": "shield"
+        },
+        {
+          "head": "Keep leaks out of context",
+          "body": "Blocked docs never enter the prompt, so injection cannot expose them.",
+          "icon": "lock"
+        }
+      ],
+      "code": [
+        "results = vector_index.query(",
+        "  vector=query_embedding, top_k=40,",
+        "  filter={\"tenant_id\": {\"$eq\": current_user.tenant_id}})"
+      ],
+      "flow": [
+        "User query",
+        "Metadata filter",
+        "Vector search",
+        "LLM prompt"
+      ],
+      "highlight": [
+        "Filter",
+        "Before Retrieval"
+      ]
+    }
   }
 ]

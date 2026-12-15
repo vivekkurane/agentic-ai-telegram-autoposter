@@ -265,13 +265,15 @@
     "slot": "am",
     "attempts": 1,
     "pillar": "workflows",
-    "status": "publishing",
+    "status": "published",
     "trigger": "external",
     "run_id": "49463587803",
     "started_at": "2026-12-15T10:03:57+05:30",
-    "updated_at": "2026-12-15T10:05:12+05:30",
-    "rev": 3,
+    "updated_at": "2026-12-15T10:05:14+05:30",
+    "rev": 5,
     "headline": "Enforce RAG Permissions With Pre-Retrieval Metadata Filters",
-    "checkpoint": true
+    "checkpoint": true,
+    "send_started": "2026-12-15T10:05:13+05:30",
+    "message_id": 64
   }
 ]
