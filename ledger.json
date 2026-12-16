@@ -326,5 +326,20 @@
     "checkpoint": true,
     "send_started": "2026-12-16T10:05:46+05:30",
     "message_id": 71
+  },
+  {
+    "slot_id": "2026-12-16-1400-IST",
+    "date": "2026-12-16",
+    "slot": "mid",
+    "attempts": 1,
+    "pillar": "repos",
+    "status": "publishing",
+    "trigger": "external",
+    "run_id": "49753965928",
+    "started_at": "2026-12-16T14:04:02+05:30",
+    "updated_at": "2026-12-16T14:06:13+05:30",
+    "rev": 3,
+    "headline": "ComfyUI MCP: Drive ComfyUI Workflows From Any LLM",
+    "checkpoint": true
   }
 ]
