@@ -857,5 +857,53 @@
         "Best Strategy"
       ]
     }
+  },
+  {
+    "date": "2026-12-16",
+    "slot": "mid",
+    "pillar": "repos",
+    "headline": "ComfyUI MCP: Drive ComfyUI Workflows From Any LLM",
+    "urls": [
+      "https://github.com/artokun/comfyui-mcp"
+    ],
+    "status": "published",
+    "message_id": 72,
+    "entry_id": "2026-12-16-1400-IST/49753965928/1/published",
+    "notes": [
+      "38 MCP tools cover workflow execution, history, queue, system stats and VRAM control.",
+      "Downloads model weights from HuggingFace and CivitAI into the right ComfyUI folder.",
+      "The --tunnel flag serves authenticated Streamable-HTTP behind a cloudflared quick tunnel."
+    ],
+    "try_it": "With Node.js 22.14+ and ComfyUI running, follow the repo install guide to launch the MCP server via npx.",
+    "card": {
+      "title": "ComfyUI MCP: Control ComfyUI With Natural Language",
+      "subtitle": "MIT-licensed MCP server with 38 tools, 42 skills and a sidebar agent",
+      "points": [
+        {
+          "head": "Runs next to ComfyUI",
+          "body": "Starts via npx on Node.js 22.14+ or 24+ (not 23). Targets local, LAN, VPS or Comfy Cloud.",
+          "icon": "terminal"
+        },
+        {
+          "head": "38 tools for the workflow",
+          "body": "Execute workflows, read history and queue, check system stats, control VRAM.",
+          "icon": "build"
+        },
+        {
+          "head": "Slash commands in Claude Code",
+          "body": "/comfy:gen, /comfy:debug, /comfy:batch and /comfy:viz (Mermaid diagram of a workflow).",
+          "icon": "code"
+        },
+        {
+          "head": "Agent Panel with rollback",
+          "body": "A sidebar agent edits the live graph, with rewind and rollback if an edit goes wrong.",
+          "icon": "sync"
+        }
+      ],
+      "code": [],
+      "highlight": [
+        "ComfyUI MCP"
+      ]
+    }
   }
 ]

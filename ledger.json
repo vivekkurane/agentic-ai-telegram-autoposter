@@ -333,13 +333,15 @@
     "slot": "mid",
     "attempts": 1,
     "pillar": "repos",
-    "status": "publishing",
+    "status": "published",
     "trigger": "external",
     "run_id": "49753965928",
     "started_at": "2026-12-16T14:04:02+05:30",
-    "updated_at": "2026-12-16T14:06:13+05:30",
-    "rev": 3,
+    "updated_at": "2026-12-16T14:06:16+05:30",
+    "rev": 5,
     "headline": "ComfyUI MCP: Drive ComfyUI Workflows From Any LLM",
-    "checkpoint": true
+    "checkpoint": true,
+    "send_started": "2026-12-16T14:06:15+05:30",
+    "message_id": 72
   }
 ]
