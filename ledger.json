@@ -343,5 +343,20 @@
     "checkpoint": true,
     "send_started": "2026-12-16T14:06:15+05:30",
     "message_id": 72
+  },
+  {
+    "slot_id": "2026-12-16-1900-IST",
+    "date": "2026-12-16",
+    "slot": "pm",
+    "attempts": 1,
+    "pillar": "studynotes",
+    "status": "publishing",
+    "trigger": "external",
+    "run_id": "49808276058",
+    "started_at": "2026-12-16T19:04:01+05:30",
+    "updated_at": "2026-12-16T19:04:36+05:30",
+    "rev": 3,
+    "headline": "Study notes: tracing and securing RAG pipelines",
+    "checkpoint": true
   }
 ]
