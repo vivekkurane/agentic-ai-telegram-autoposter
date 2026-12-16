@@ -316,13 +316,15 @@
     "slot": "am",
     "attempts": 1,
     "pillar": "research",
-    "status": "publishing",
+    "status": "published",
     "trigger": "external",
     "run_id": "49718789258",
     "started_at": "2026-12-16T10:04:00+05:30",
-    "updated_at": "2026-12-16T10:05:44+05:30",
-    "rev": 3,
+    "updated_at": "2026-12-16T10:05:48+05:30",
+    "rev": 5,
     "headline": "AlgoPilot: Guiding LLMs to Pick the Right Solving Method",
-    "checkpoint": true
+    "checkpoint": true,
+    "send_started": "2026-12-16T10:05:46+05:30",
+    "message_id": 71
   }
 ]

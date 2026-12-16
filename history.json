@@ -808,5 +808,54 @@
     "status": "published",
     "message_id": 66,
     "entry_id": "2026-12-15-1900-IST/49551585569/1/published"
+  },
+  {
+    "date": "2026-12-16",
+    "slot": "am",
+    "pillar": "research",
+    "headline": "AlgoPilot: Guiding LLMs to Pick the Right Solving Method",
+    "urls": [
+      "https://news.mit.edu/2026/reasoning-system-guides-llms-choose-best-problem-solving-strategy-1210"
+    ],
+    "status": "published",
+    "message_id": 71,
+    "entry_id": "2026-12-16-1000-IST/49718789258/1/published",
+    "notes": [
+      "Tested on 13 benchmark datasets covering 66 unique problem domains.",
+      "Average LLM accuracy rose from about 38% to 72%.",
+      "Beat a state-of-the-art LLM prompting method by nearly 12%."
+    ],
+    "try_it": "Before solving this problem, list three possible solution methods, pick the best one, say why, then solve it with that method: [your problem]",
+    "card": {
+      "title": "AlgoPilot: Guide LLMs to the Best Strategy",
+      "subtitle": "Pick the solving method first, then solve the problem",
+      "points": [
+        {
+          "head": "Choose the method first",
+          "body": "The system steers the LLM to a suitable solution method for each problem.",
+          "icon": "alt_route"
+        },
+        {
+          "head": "Guidance for formulation",
+          "body": "GuideLLM is finetuned to produce guidance with the useful information for each domain.",
+          "icon": "tune"
+        },
+        {
+          "head": "Filtered training data",
+          "body": "Researchers inspected examples and removed useless information from the guidance.",
+          "icon": "filter_alt"
+        },
+        {
+          "head": "Works on unseen domains",
+          "body": "It still beat baselines on paraphrased problems and unfamiliar domains.",
+          "icon": "school"
+        }
+      ],
+      "code": [],
+      "highlight": [
+        "AlgoPilot",
+        "Best Strategy"
+      ]
+    }
   }
 ]
