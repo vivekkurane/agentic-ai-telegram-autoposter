@@ -905,5 +905,15 @@
         "ComfyUI MCP"
       ]
     }
+  },
+  {
+    "date": "2026-12-16",
+    "slot": "pm",
+    "pillar": "studynotes",
+    "headline": "Study notes: tracing and securing RAG pipelines",
+    "urls": [],
+    "status": "published",
+    "message_id": 73,
+    "entry_id": "2026-12-16-1900-IST/49808276058/1/published"
   }
 ]
