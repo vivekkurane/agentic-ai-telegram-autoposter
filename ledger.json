@@ -401,13 +401,15 @@
     "slot": "pm",
     "attempts": 1,
     "pillar": "interview",
-    "status": "publishing",
+    "status": "published",
     "trigger": "external",
     "run_id": "50064387220",
     "started_at": "2026-12-17T19:04:11+05:30",
-    "updated_at": "2026-12-17T19:06:28+05:30",
-    "rev": 3,
+    "updated_at": "2026-12-17T19:06:33+05:30",
+    "rev": 5,
     "headline": "Interview prep: chunking, MCP and agent speed",
-    "checkpoint": true
+    "checkpoint": true,
+    "send_started": "2026-12-17T19:06:30+05:30",
+    "message_id": 81
   }
 ]
