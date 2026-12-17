@@ -360,5 +360,20 @@
     "checkpoint": true,
     "send_started": "2026-12-16T19:04:38+05:30",
     "message_id": 73
+  },
+  {
+    "slot_id": "2026-12-17-1000-IST",
+    "date": "2026-12-17",
+    "slot": "am",
+    "attempts": 1,
+    "pillar": "repos",
+    "status": "publishing",
+    "trigger": "external",
+    "run_id": "49976217374",
+    "started_at": "2026-12-17T10:03:58+05:30",
+    "updated_at": "2026-12-17T10:20:43+05:30",
+    "rev": 3,
+    "headline": "Reticle: Verify Your AI Agent's Work in a Real App",
+    "checkpoint": true
   }
 ]
