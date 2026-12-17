@@ -915,5 +915,58 @@
     "status": "published",
     "message_id": 73,
     "entry_id": "2026-12-16-1900-IST/49808276058/1/published"
+  },
+  {
+    "date": "2026-12-17",
+    "slot": "am",
+    "pillar": "repos",
+    "headline": "Reticle: Verify Your AI Agent's Work in a Real App",
+    "urls": [
+      "https://github.com/reticlehq/reticle"
+    ],
+    "status": "published",
+    "message_id": 79,
+    "entry_id": "2026-12-17-1000-IST/49976217374/1/published",
+    "notes": [
+      "Works with any MCP agent: Claude Code, Cursor, Codex, Windsurf, VS Code, Gemini CLI.",
+      "Browser mode reads requests, responses, app state, console errors and source lines via a dev-only SDK.",
+      "Passed journeys save as flows that replay with no AI model; CI fails on breakage."
+    ],
+    "try_it": "npx @reticlehq/server",
+    "card": {
+      "title": "Reticle: Proof Layer for AI Agents",
+      "subtitle": "Drives your real app and returns pass, fail or cannot tell, with evidence",
+      "points": [
+        {
+          "head": "Zero-install first check",
+          "body": "Run in your app folder. It finds the dev server, checks page load, console, failed requests.",
+          "icon": "play_arrow"
+        },
+        {
+          "head": "Connect your agent",
+          "body": "init adds a dev-only SDK and registers Reticle with each coding agent it finds.",
+          "icon": "integration_instructions"
+        },
+        {
+          "head": "Honest verdicts",
+          "body": "Only yes is a pass. If it cannot tell, it returns unknown with the reason.",
+          "icon": "fact_check"
+        },
+        {
+          "head": "Replay in CI",
+          "body": "Passed journeys become flows. reticle verify and reticle gate fail breaking changes.",
+          "icon": "sync"
+        }
+      ],
+      "code": [
+        "npx @reticlehq/server",
+        "npx @reticlehq/server init",
+        "npx @reticlehq/server status"
+      ],
+      "highlight": [
+        "Reticle",
+        "Proof"
+      ]
+    }
   }
 ]
