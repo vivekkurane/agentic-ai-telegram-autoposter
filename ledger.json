@@ -377,5 +377,20 @@
     "checkpoint": true,
     "send_started": "2026-12-17T10:20:44+05:30",
     "message_id": 79
+  },
+  {
+    "slot_id": "2026-12-17-1400-IST",
+    "date": "2026-12-17",
+    "slot": "mid",
+    "attempts": 1,
+    "pillar": "workflows",
+    "status": "publishing",
+    "trigger": "external",
+    "run_id": "50010755386",
+    "started_at": "2026-12-17T14:03:07+05:30",
+    "updated_at": "2026-12-17T14:07:15+05:30",
+    "rev": 3,
+    "headline": "Treat RAG Chunking Like a Versioned Schema",
+    "checkpoint": true
   }
 ]
