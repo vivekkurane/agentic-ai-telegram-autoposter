@@ -968,5 +968,62 @@
         "Proof"
       ]
     }
+  },
+  {
+    "date": "2026-12-17",
+    "slot": "mid",
+    "pillar": "workflows",
+    "headline": "Treat RAG Chunking Like a Versioned Schema",
+    "urls": [
+      "https://dev.to/devrim_ozcay_77596289f06b/designing-a-production-rag-system-architecture-failure-modes-and-evaluation-2i8o"
+    ],
+    "status": "published",
+    "message_id": 80,
+    "entry_id": "2026-12-17-1400-IST/50010755386/1/published",
+    "notes": [
+      "Split on headings, lists and code blocks first; fall back to token windows.",
+      "Prepend title and section path, like Billing > Refunds > Enterprise, before embedding.",
+      "Derive chunk IDs from document ID, section path and content hash."
+    ],
+    "try_it": "Store chunker_version on every chunk, build the new index beside the old one, run your eval on both, then cut over.",
+    "card": {
+      "title": "Chunking Is a Schema: Version It, Hash IDs",
+      "subtitle": "Make chunks stable, traceable and safe to migrate",
+      "points": [
+        {
+          "head": "Respect structure",
+          "body": "Split on headings, lists and code blocks before using token windows.",
+          "icon": "account_tree"
+        },
+        {
+          "head": "Carry context",
+          "body": "Prepend title and section path to each chunk's text before embedding.",
+          "icon": "description"
+        },
+        {
+          "head": "Deterministic chunk IDs",
+          "body": "Hash doc ID, section path and content. Unchanged docs become no-ops.",
+          "icon": "key"
+        },
+        {
+          "head": "Version and compare",
+          "body": "Tag chunker_version, build a parallel index, evaluate both, then cut over.",
+          "icon": "compare_arrows"
+        }
+      ],
+      "code": [
+        "RRF score = sum of 1 / (k + rank), k = 60"
+      ],
+      "flow": [
+        "Parse",
+        "Chunk",
+        "Embed",
+        "Index"
+      ],
+      "highlight": [
+        "Chunking",
+        "Version"
+      ]
+    }
   }
 ]
