@@ -324,6 +324,15 @@ python -m autopost.design --preview          # dark palettes; add --light for al
 This writes `preview/p13-1a/` (ignored by git): every stored card designed in order by the rule-based picker
 (`feed.png`), one contact sheet per palette with every layout (`matrix_<palette>.png`) and `summary.json`.
 
+### Creative Director (P1.3-1b-1, offline)
+
+`autopost/design/director.py` turns one injected "Director" reply into a checked DesignSpec: the reply is a small JSON
+`DirectorChoice` (layout, palette, mood, type scale, emphasis) from fixed lists (`mood` records the intended direction and limits the
+background; it does not change the drawing yet), Python validates it, applies the variety
+rules (no repeated archetype or palette, no archetype three times in six, no rejected design repeated) and expands it; the
+engine still draws and QA-checks it. Any problem, including an oversized reply or input, falls back to the rule-based design. It makes no API call, has no flag and is
+not used by the pipeline; the tests use fake clients. Details: [docs/design-director.md](docs/design-director.md).
+
 ## Stronger sources
 
 Search results only give a short snippet each, so before drafting a regular post (not the roundup) the bot:

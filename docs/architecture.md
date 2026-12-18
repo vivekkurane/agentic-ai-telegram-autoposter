@@ -82,6 +82,7 @@ flowchart LR
 | Drafting | `autopost/drafter.py`, `caption.py`, `cheatsheet.py`, `poll.py`, `validate.py` |
 | Images | `svgcard.py`, `card.py`, `icons.py`, `imageprompt.py`; brand values from `brand.py` (reads `brand.json`) |
 | Design engine (offline, P1.3-1a) | `autopost/design/`: DesignSpec schema (`spec.py`), measuring (`measure.py`), layout (`components.py`, `archetypes.py`, `engine.py`), Visual QA (`qa.py`), SVG/PNG (`svgout.py`, `raster.py`), rule-based picker (`fallback.py`), Telegram adapter (`telegram.py`); palettes in `brand.json` `design`. Not used by the pipeline yet; preview with `python -m autopost.design --preview` |
+| Creative Director (offline, P1.3-1b-1) | `autopost/design/director.py`: typed `DirectorInput` / `DirectorChoice`, validation with explicit size limits, variety rules, expansion to a DesignSpec (`mood` is recorded and limits the background only; the engine does not draw differently by it yet), rule-based fallback, injectable `DirectorClient` (fakes only; no API call, no flag, not used by the pipeline). See `docs/design-director.md` |
 | Delivery | `publisher.py`, `approval.py`, `notes_page.py`, `notespdf.py` |
 | Growth and earning | `growth.py`, `affiliates.py`, `instagram.py`, `sharing.py`, `starthere.py` |
 | Reliability | `ledger.py` (slot IDs, execution ledger), `statefiles.py` (merge before push), `alerts.py`, `runalert.py` (run failure alert; `autopost-watchdog.yml` backs it up), `redact.py` (blanks credentials in alerts) |
