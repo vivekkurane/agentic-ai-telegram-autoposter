@@ -452,13 +452,15 @@
     "slot": "pm",
     "attempts": 1,
     "pillar": "studynotes",
-    "status": "publishing",
+    "status": "published",
     "trigger": "external",
     "run_id": "50305460315",
     "started_at": "2026-12-18T19:03:35+05:30",
-    "updated_at": "2026-12-18T19:08:10+05:30",
-    "rev": 3,
+    "updated_at": "2026-12-18T19:08:19+05:30",
+    "rev": 5,
     "headline": "Study notes: building RAG that stays fixable",
-    "checkpoint": true
+    "checkpoint": true,
+    "send_started": "2026-12-18T19:08:11+05:30",
+    "message_id": 88
   }
 ]

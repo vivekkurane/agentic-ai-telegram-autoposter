@@ -1140,5 +1140,16 @@
       ]
     },
     "image_source": "svg"
+  },
+  {
+    "date": "2026-12-18",
+    "slot": "pm",
+    "pillar": "studynotes",
+    "headline": "Study notes: building RAG that stays fixable",
+    "urls": [],
+    "status": "published",
+    "message_id": 88,
+    "entry_id": "2026-12-18-1900-IST/50305460315/1/published",
+    "image_source": "album"
   }
 ]
