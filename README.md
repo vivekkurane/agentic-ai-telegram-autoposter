@@ -291,6 +291,19 @@ If it still fails, or anything goes wrong (including the renderer), the standard
 approval preview says why. The cheat sheet, interview prep and study-notes albums, and the wide LinkedIn/X card,
 keep the standard cards. Set `SVG_CARDS=false` to turn SVG cards off.
 
+## Brand configuration (`brand.json`)
+
+`brand.json` at the repository root holds the channel's visual identity: handles and the channel link, font files
+and families, the logo path, footer texts, and the colours of the Telegram cards (pillar accents, background, text,
+step colours), the album PDF and the reels. `autopost/brand.py` loads and checks it; the card, SVG-card prompt,
+image prompt, PDF and reel code read their values from there instead of keeping their own copies. The Telegram
+cards and the reels are separate profiles because they are different designs. A missing or broken `brand.json`
+stops the run with a clear error (the test step fails before any post), rather than drawing cards with made-up
+colours.
+
+Each new `history.json` entry also records `image_source`: `svg` (Claude-designed card), `card` (standard card),
+`album` (album cards), or `text` (no picture). Polls have none, and older entries simply lack the field.
+
 ## Stronger sources
 
 Search results only give a short snippet each, so before drafting a regular post (not the roundup) the bot:

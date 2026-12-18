@@ -10,11 +10,12 @@ import html
 import logging
 import re
 
+from . import brand as B
 from .imageprompt import build_prompt
 
 log = logging.getLogger(__name__)
 
-DEFAULT_HANDLE = "agenticai.genai"
+DEFAULT_HANDLE = B.INSTAGRAM_HANDLE.lstrip("@")
 CAPTION_MAX = 2200  # Instagram's limit
 MAX_HASHTAGS = 15  # the limit is 30, but a focused dozen reaches the right people better
 BASE_TAGS = ("#AI", "#GenAI", "#AgenticAI", "#LLM", "#AITools", "#MachineLearning", "#ArtificialIntelligence", "#Developers")

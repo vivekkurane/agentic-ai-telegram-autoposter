@@ -216,6 +216,22 @@ def entry_id(tracker: ledger.Tracker | None, status: str) -> str:
     return f"{record['slot_id']}/{record.get('run_id') or 'local'}/{record.get('attempts') or 0}/{status}"
 
 
+IMAGE_SOURCES = ("svg", "card", "album", "text")  # the optional history field image_source (P1.3-0)
+
+
+def image_source_of(draft) -> str | None:
+    """What carried the post's picture, for history: "svg" (Claude-designed card), "card" (standard code-drawn card),
+    "album" (2+ album cards), "text" (no picture), or None for a poll, which never has one. Old entries lack the field."""
+    images = getattr(draft, "images", None)
+    if images is not None:  # album drafts (cheat sheet, interview prep, study notes)
+        return "album" if len(images) >= 2 else "text"
+    if not hasattr(draft, "image"):
+        return None
+    if not draft.image:
+        return "text"
+    return "svg" if getattr(draft, "image_source", "card") == "svg" else "card"
+
+
 def _record(
     history: list[dict], now: datetime, pillar: Pillar, slot: str, draft: Draft | PollDraft, status: str, message_id: int | None = None,
     tracker: ledger.Tracker | None = None,
@@ -245,6 +261,9 @@ def _record(
         entry["try_it"] = draft.try_it
     if getattr(draft, "card", None):
         entry["card"] = card_to_dict(draft.card)  # lets the sharing kit draw a wide LinkedIn/X version later
+    source = image_source_of(draft)
+    if source:
+        entry["image_source"] = source  # optional; read with entry.get("image_source"), absent on older entries
     if pillar.is_poll:
         entry["kind"] = draft.kind  # survey or quiz: the next poll takes the other one
     if getattr(draft, "affiliate", ""):

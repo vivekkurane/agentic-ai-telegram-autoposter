@@ -8,6 +8,7 @@ import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 
+from . import brand as B
 from .icons import FONT_FILE as ICON_FONT
 from .icons import icon_char
 
@@ -137,22 +138,16 @@ def card_from_items(headline: str, intro: str, items: list[tuple[str, str]]) -> 
 # Rendering. Pillow is imported inside the functions, so the content model above works without it.
 
 WIDTH, HEIGHT, MARGIN = 1080, 1350, 72
-FONT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "fonts")
-SANS, MONO = "IBMPlexSans.ttf", "JetBrainsMono.ttf"
-# Accent colour per pillar; everything else is shared so the channel looks consistent.
-ACCENTS = {
-    "repos": (56, 189, 248),
-    "workflows": (167, 139, 250),
-    "research": (52, 211, 153),
-    "roundup": (251, 191, 36),
-    "cheatsheet": (244, 114, 182),
-    "interview": (251, 146, 60),
-    "studynotes": (45, 212, 191),
-}
-DEFAULT_ACCENT = (56, 189, 248)
-BG_TOP, BG_BOTTOM = (11, 16, 32), (22, 30, 58)
-WHITE, MUTED, SOFT = (248, 250, 252), (148, 163, 184), (203, 213, 225)
-PANEL, CODE_BG, CODE_TEXT = (30, 41, 59), (8, 12, 24), (226, 232, 240)
+FONT_DIR = B.FONTS_DIR
+SANS, MONO = B.FONT_FILES["sans_variable"], B.FONT_FILES["mono_variable"]
+# Accent colour per pillar; everything else is shared so the channel looks consistent. Values live in brand.json.
+ACCENTS = dict(B.TG_ACCENT_RGB)
+DEFAULT_ACCENT = B.TG_ACCENT_RGB[B.TG_DEFAULT_ACCENT]
+_C = {name: B.rgb(value) for name, value in B.TG_COLORS.items()}
+BG_TOP, BG_BOTTOM = _C["bg_top"], _C["bg_bottom"]
+WHITE, MUTED, SOFT = _C["white"], _C["muted"], _C["soft"]
+PANEL, CODE_BG, CODE_TEXT = _C["panel"], _C["code_bg"], _C["code_text"]
+FOOTER_TEXT = B.TEXT["card_footer"]
 # Largest first: short content is drawn big, long content shrinks until it fits.
 SCALES = (1.12, 1.0, 0.92, 0.85, 0.78, 0.7, 0.64)
 FOOTER_HEIGHT = 96
@@ -311,18 +306,19 @@ def _compose_plain(card: CardSpec, tag: str, accent: tuple, handle: str, scale: 
     rule_y = foot_y - FOOTER_HEIGHT + 24
     draw.line([(MARGIN, rule_y), (WIDTH - MARGIN, rule_y)], fill=PANEL, width=2)
     draw.text((MARGIN, foot_y - 20), handle, font=_font(SANS, 34, 700), fill=accent, anchor="ls")
-    draw.text((WIDTH - MARGIN, foot_y - 20), "Save  |  Forward to an AI builder", font=_font(SANS, 26, 400), fill=MUTED, anchor="rs")
+    draw.text((WIDTH - MARGIN, foot_y - 20), FOOTER_TEXT, font=_font(SANS, 26, 400), fill=MUTED, anchor="rs")
     return image, y, limit
 
 
-PALETTE = ((56, 189, 248), (52, 211, 153), (167, 139, 250), (251, 146, 60))  # blue, green, purple, orange
-YELLOW, INK = (250, 204, 21), (17, 24, 39)
+PALETTE = tuple(B.rgb(c) for c in B.TELEGRAM["steps"])  # blue, green, purple, orange
+YELLOW, INK = _C["yellow"], _C["ink"]
+TINT_BASE = _C["tint_base"]
 MIN_RICH_SCALE = 0.78  # below this the panels' text gets too small for a phone: use the next layout instead
 
 
 def _tint(color: tuple, strength: float) -> tuple:
     """The colour mixed into the card's dark background: a faint fill (low strength) or a soft border (high)."""
-    return tuple(round(b + (c - b) * strength) for b, c in zip((14, 20, 42), color))
+    return tuple(round(b + (c - b) * strength) for b, c in zip(TINT_BASE, color))
 
 
 def _title_words(title: str, highlight: tuple[str, ...]) -> set[str]:
@@ -483,7 +479,7 @@ def _compose_rich(card: CardSpec, tag: str, accent: tuple, handle: str, scale: f
     draw.line([(MARGIN, rule_y), (WIDTH - MARGIN, rule_y)], fill=PANEL, width=2)
     mark_w = 44 if _glyph(draw, (MARGIN + 20, foot_y - 32), "send", 40, accent) else 0
     draw.text((MARGIN + mark_w, foot_y - 20), handle, font=_font(SANS, 34, 700), fill=accent, anchor="ls")
-    draw.text((WIDTH - MARGIN, foot_y - 20), "Save  |  Forward to an AI builder", font=_font(SANS, 26, 400), fill=MUTED, anchor="rs")
+    draw.text((WIDTH - MARGIN, foot_y - 20), FOOTER_TEXT, font=_font(SANS, 26, 400), fill=MUTED, anchor="rs")
     return image, y, limit
 
 

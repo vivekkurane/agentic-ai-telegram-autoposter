@@ -80,7 +80,7 @@ flowchart LR
 | Research | `autopost/research.py` |
 | Source ranking and full reads | `autopost/selection.py` |
 | Drafting | `autopost/drafter.py`, `caption.py`, `cheatsheet.py`, `poll.py`, `validate.py` |
-| Images | `svgcard.py`, `card.py`, `icons.py`, `imageprompt.py` |
+| Images | `svgcard.py`, `card.py`, `icons.py`, `imageprompt.py`; brand values from `brand.py` (reads `brand.json`) |
 | Delivery | `publisher.py`, `approval.py`, `notes_page.py`, `notespdf.py` |
 | Growth and earning | `growth.py`, `affiliates.py`, `instagram.py`, `sharing.py`, `starthere.py` |
 | Reliability | `ledger.py` (slot IDs, execution ledger), `statefiles.py` (merge before push), `alerts.py`, `runalert.py` (run failure alert; `autopost-watchdog.yml` backs it up), `redact.py` (blanks credentials in alerts) |

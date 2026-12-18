@@ -15,25 +15,28 @@ from xml.sax.saxutils import escape
 
 from PIL import Image, ImageDraw, ImageFont
 
+from . import brand as B
 from .card import FONT_DIR, drawable_text
 from .reelvoice import Word
 
 W, H = 1080, 1920
 FPS = 30
 
-SANS, SANS_BOLD, MONO = "IBMPlexSans-Regular.ttf", "IBMPlexSans-Bold.ttf", "JetBrainsMono-Regular.ttf"
-FONT_FILES = ("IBMPlexSans.ttf", "JetBrainsMono.ttf")
+_FF = B.FONT_FILES
+SANS, SANS_BOLD, MONO = _FF["sans_regular"], _FF["sans_bold"], _FF["mono_regular"]
+FONT_FILES = (_FF["sans_variable"], _FF["mono_variable"])
+SANS_FAMILY, MONO_FAMILY = B.FAMILIES["sans"], B.FAMILIES["mono"]
 
-LIGHT = {
-    "bg": (243, 243, 246), "dots": (232, 232, 237), "ink": "#111318", "muted": "#8a8c98", "card": "#ffffff",
-    "line": "#e3e3e9", "chip": "#ffffff", "spoken": "#111318", "unspoken": "#a4a6b2",
-}
-DARK = {
-    "bg": (12, 13, 16), "dots": (24, 25, 31), "ink": "#f4f4f7", "muted": "#8d8f9c", "card": "#1b1c22",
-    "line": "#2b2c34", "chip": "#1b1c22", "spoken": "#f4f4f7", "unspoken": "#6d6f7c",
-}
-BLUE, ORANGE, GREEN, RED = "#2f4bd8", "#e0603a", "#22a06b", "#e5484d"
-TERMINAL = "#0b0c0f"
+# The reel's own look (light dotted theme, one dark scene); values live in brand.json under "reel".
+LIGHT = B.reel_theme("light")
+DARK = B.reel_theme("dark")
+_RC = B.REEL_COLORS_MAP
+BLUE, ORANGE, GREEN, RED = _RC["blue"], _RC["orange"], _RC["green"], _RC["red"]
+TERMINAL = _RC["terminal"]
+TERMINAL_TEXT, SHADOW, WHITE, CARD_INK = _RC["terminal_text"], _RC["shadow"], _RC["white"], _RC["card_ink"]
+SLOT_LIGHT, SLOT_DARK, BADGE_LIGHT, BADGE_DARK = _RC["slot_light"], _RC["slot_dark"], _RC["badge_light"], _RC["badge_dark"]
+STAR, PLANE = _RC["star"], _RC["plane"]
+WINDOW_DOTS = B.REEL["window_dots"]
 
 
 def ease_out(x: float) -> float:
@@ -107,7 +110,7 @@ def background(dark: bool) -> Image.Image:
 # ----- SVG helpers ---------------------------------------------------------------------------------------------------
 
 def _t(x, y, text, size, fill, *, bold=False, mono=False, anchor="start", opacity=1.0, extra="") -> str:
-    family = "JetBrains Mono" if mono else "IBM Plex Sans"
+    family = MONO_FAMILY if mono else SANS_FAMILY
     weight = 700 if bold else 400
     return (
         f'<text x="{x:.1f}" y="{y:.1f}" font-family="{family}" font-size="{size}" font-weight="{weight}" fill="{fill}" '
@@ -122,7 +125,7 @@ def _rect(x, y, w, h, r, fill, *, stroke=None, shadow=False, opacity=1.0) -> str
         for grow, dy, alpha in ((14, 18, 0.025), (9, 13, 0.035), (4, 8, 0.045)):
             out += (
                 f'<rect x="{x - grow:.1f}" y="{y - grow + dy:.1f}" width="{w + 2 * grow:.1f}" height="{h + 2 * grow:.1f}" '
-                f'rx="{r + grow}" fill="#10131f" opacity="{alpha * opacity:.3f}"/>'
+                f'rx="{r + grow}" fill="{SHADOW}" opacity="{alpha * opacity:.3f}"/>'
             )
     st = f' stroke="{stroke}" stroke-width="2"' if stroke else ""
     return out + f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="{r}" fill="{fill}"{st} opacity="{opacity:.3f}"/>'
@@ -186,12 +189,12 @@ def tracker(theme: dict, labels: list[str], done: list[float], count_text: str, 
         x = x0 + i * (size + gap)
         d = done[i]
         if d < 0.5:
-            out.append(_rect(x, y, size, size, 16, "#16171c" if theme is LIGHT else "#2a2b33"))
+            out.append(_rect(x, y, size, size, 16, SLOT_LIGHT if theme is LIGHT else SLOT_DARK))
             out.append(_t(x + size / 2, y + 52, "?", 46, ORANGE, bold=True, anchor="middle"))
         scale = 1.0 + 0.18 * (1 - abs(2 * d - 1)) if 0 < d < 1 else 1.0
         if d >= 0.5:
-            card = _rect(x, y, size, size, 16, "#ffffff", stroke=theme["line"], shadow=True)
-            card += _t(x + size / 2, y + 52, label[:1].upper(), 40, "#111318", bold=True, anchor="middle")
+            card = _rect(x, y, size, size, 16, WHITE, stroke=theme["line"], shadow=True)
+            card += _t(x + size / 2, y + 52, label[:1].upper(), 40, CARD_INK, bold=True, anchor="middle")
             card += f'<circle cx="{x + size - 6}" cy="{y + 6}" r="9" fill="{GREEN}"/>'
             out.append(_group(card, scale=scale, cx=x + size / 2, cy=y + size / 2))
     tx = x0 + len(labels) * (size + gap) + 8
@@ -270,7 +273,7 @@ def _repo_card(item: dict, theme: dict, y: float, t: float) -> tuple[str, float]
     owner = item.get("owner") or ""
     out = [_rect(x, y, w, h, 30, theme["card"], stroke=theme["line"], shadow=True)]
     cy = y + pad + 22
-    out.append(f'<circle cx="{x + pad + 22}" cy="{cy}" r="22" fill="{"#e8ebff" if theme is LIGHT else "#2a2c44"}"/>')
+    out.append(f'<circle cx="{x + pad + 22}" cy="{cy}" r="22" fill="{BADGE_LIGHT if theme is LIGHT else BADGE_DARK}"/>')
     out.append(_t(x + pad + 22, cy + 11, (owner or item["name"])[:1].upper(), 30, BLUE, bold=True, anchor="middle"))
     if owner:
         out.append(_t(x + pad + 58, cy + 10, owner + " /", 28, BLUE, mono=True))
@@ -286,7 +289,7 @@ def _repo_card(item: dict, theme: dict, y: float, t: float) -> tuple[str, float]
     sy = dy + 26
     sx = x + pad
     if item.get("stars") is not None:
-        out.append(_star(sx + 14, sy - 12, 15, "#e6a700"))
+        out.append(_star(sx + 14, sy - 12, 15, STAR))
         out.append(_t(sx + 38, sy, f'{item["stars"]:,}', 29, theme["ink"], bold=True))
         sx += 38 + text_width(f'{item["stars"]:,}', 29, bold=True) + 40
     for key in ("license", "language"):
@@ -306,7 +309,7 @@ def _points(points: list[str], theme: dict, y: float, t: float, t0: float, step:
         h = 50 + 42 * len(lines)
         p = ease_out(prog(t, t0 + i * step, 0.35))
         row = _rect(MARGIN, y, CW, h, 24, theme["card"], stroke=theme["line"], shadow=True)
-        row += f'<circle cx="{MARGIN + 56}" cy="{y + h / 2}" r="22" fill="{GREEN}"/>' + _check(MARGIN + 46, y + h / 2 + 2, 20, "#ffffff")
+        row += f'<circle cx="{MARGIN + 56}" cy="{y + h / 2}" r="22" fill="{GREEN}"/>' + _check(MARGIN + 46, y + h / 2 + 2, 20, WHITE)
         for j, line in enumerate(lines):
             row += _t(MARGIN + 100, y + 25 + 36 + 42 * j, line, 32, theme["ink"])
         out.append(_group(row, dy=(1 - p) * 40, opacity=p))
@@ -321,14 +324,14 @@ def _terminal(command: str, y: float, t: float, t0: float) -> tuple[str, float]:
     typed_total = sum(len(line) for line in lines)
     typed = int(typed_total * min(max((t - t0 - 0.3) / 0.9, 0), 1))
     body = _rect(MARGIN, y, CW, h, 26, TERMINAL, shadow=True)
-    for i, colour in enumerate(("#ff5f57", "#febc2e", "#28c840")):
+    for i, colour in enumerate(WINDOW_DOTS):
         body += f'<circle cx="{MARGIN + 40 + i * 30}" cy="{y + 34}" r="8" fill="{colour}"/>'
     left = typed
     for j, line in enumerate(lines):
         part = line[: max(0, min(len(line), left))]
         left -= len(line)
         prefix = "$ " if j == 0 else "  "
-        body += _t(MARGIN + 40, y + 96 + 44 * j - 4, prefix + part, 30, "#e5e7ef", mono=True, extra='xml:space="preserve"')
+        body += _t(MARGIN + 40, y + 96 + 44 * j - 4, prefix + part, 30, TERMINAL_TEXT, mono=True, extra='xml:space="preserve"')
     return _group(body, dy=(1 - p) * 50, opacity=p), y + h
 
 
@@ -388,10 +391,10 @@ def intro_scene(scene: Scene, t: float, theme: dict) -> str:
     data = scene.data
     out = []
     top = CONTENT_TOP
-    chip = _rect(W / 2 - 150, top, 300, 100, 26, "#ffffff", stroke=theme["line"], shadow=True)
+    chip = _rect(W / 2 - 150, top, 300, 100, 26, WHITE, stroke=theme["line"], shadow=True)
     chip += _t(W / 2 - 100, top + 68, "AI", 44, BLUE, bold=True, anchor="middle")
     chip += f'<circle cx="{W / 2 - 38}" cy="{top + 50}" r="5" fill="{BLUE}"/><circle cx="{W / 2 - 14}" cy="{top + 50}" r="5" fill="{BLUE}" opacity="0.6"/>'
-    chip += f'<circle cx="{W / 2 + 10}" cy="{top + 50}" r="5" fill="{BLUE}" opacity="0.3"/>' + _plane(W / 2 + 62, top + 28, 46, "#2aa3de")
+    chip += f'<circle cx="{W / 2 + 10}" cy="{top + 50}" r="5" fill="{BLUE}" opacity="0.3"/>' + _plane(W / 2 + 62, top + 28, 46, PLANE)
     out.append(chip)
     lines = data["title_lines"]
     size = 112
@@ -411,7 +414,7 @@ def intro_scene(scene: Scene, t: float, theme: dict) -> str:
     for i in range(n):
         p = pop(prog(t, 0.25 + i * 0.12, 0.4))
         x = x0 + i * (box + gap)
-        sq = _rect(x, by, box, box, 28, "#16171c", shadow=True) + _t(x + box / 2, by + 106, str(i + 1), 84, "#ffffff", bold=True, anchor="middle")
+        sq = _rect(x, by, box, box, 28, SLOT_LIGHT, shadow=True) + _t(x + box / 2, by + 106, str(i + 1), 84, WHITE, bold=True, anchor="middle")
         out.append(_group(sq, scale=max(p, 0.001), opacity=min(p * 2, 1), cx=x + box / 2, cy=by + box / 2))
     if data.get("sub"):
         out.append(_t(W / 2, by + box + 80, data["sub"], 30, theme["muted"], anchor="middle", mono=True))
@@ -430,7 +433,7 @@ def outro_scene(scene: Scene, t: float, theme: dict) -> str:
     out.append(_group(_t(W / 2, CONTENT_TOP + 190, data["cta_sub"], 38, theme["muted"], anchor="middle"), dy=(1 - p) * 30, opacity=p))
     p = pop(prog(t, 0.3, 0.45))
     pill_y = CONTENT_TOP + 250
-    pill = _rect(W / 2 - 330, pill_y, 660, 120, 60, BLUE, shadow=True) + _t(W / 2, pill_y + 78, data["handle"], 52, "#ffffff", bold=True, anchor="middle")
+    pill = _rect(W / 2 - 330, pill_y, 660, 120, 60, BLUE, shadow=True) + _t(W / 2, pill_y + 78, data["handle"], 52, WHITE, bold=True, anchor="middle")
     out.append(_group(pill, scale=max(p, 0.001), opacity=min(p * 2, 1), cx=W / 2, cy=pill_y + 60))
     names = data["recap"]
     y = pill_y + 180
@@ -439,7 +442,7 @@ def outro_scene(scene: Scene, t: float, theme: dict) -> str:
     for i, name in enumerate(names):
         rp = ease_out(prog(t, 0.5 + i * 0.15, 0.35))
         row = _rect(MARGIN + 20, y, CW - 40, h, 22, theme["card"], stroke=theme["line"], shadow=True)
-        row += f'<circle cx="{MARGIN + 72}" cy="{y + h / 2}" r="{min(22, h / 2 - 8):.1f}" fill="{GREEN}"/>' + _check(MARGIN + 62, y + h / 2 + 2, 18, "#ffffff")
+        row += f'<circle cx="{MARGIN + 72}" cy="{y + h / 2}" r="{min(22, h / 2 - 8):.1f}" fill="{GREEN}"/>' + _check(MARGIN + 62, y + h / 2 + 2, 18, WHITE)
         fsize = 34 if h >= 90 else 28
         row += _t(MARGIN + 120, y + h / 2 + 12, fit(name, fsize, CW - 40 - 150, mono=True), fsize, theme["ink"], mono=True)
         out.append(_group(row, dy=(1 - rp) * 40, opacity=rp))
@@ -497,10 +500,10 @@ def cover_svg(spec: dict) -> str:
     theme = LIGHT
     out = []
     top = COVER_TOP
-    chip = _rect(W / 2 - 150, top, 300, 100, 26, "#ffffff", stroke=theme["line"], shadow=True)
+    chip = _rect(W / 2 - 150, top, 300, 100, 26, WHITE, stroke=theme["line"], shadow=True)
     chip += _t(W / 2 - 100, top + 68, "AI", 44, BLUE, bold=True, anchor="middle")
     chip += f'<circle cx="{W / 2 - 38}" cy="{top + 50}" r="5" fill="{BLUE}"/><circle cx="{W / 2 - 14}" cy="{top + 50}" r="5" fill="{BLUE}" opacity="0.6"/>'
-    chip += f'<circle cx="{W / 2 + 10}" cy="{top + 50}" r="5" fill="{BLUE}" opacity="0.3"/>' + _plane(W / 2 + 62, top + 28, 46, "#2aa3de")
+    chip += f'<circle cx="{W / 2 + 10}" cy="{top + 50}" r="5" fill="{BLUE}" opacity="0.3"/>' + _plane(W / 2 + 62, top + 28, 46, PLANE)
     out.append(chip)
 
     lines = spec["title_lines"]
@@ -525,14 +528,14 @@ def cover_svg(spec: dict) -> str:
     for i, name in enumerate(names):
         row = _rect(MARGIN, y, CW, h, 26, theme["card"], stroke=theme["line"], shadow=True)
         box = h - 28
-        row += _rect(MARGIN + 14, y + 14, box, box, 16, "#16171c")
-        row += _t(MARGIN + 14 + box / 2, y + h / 2 + font * 0.36, str(i + 1), font, "#ffffff", bold=True, anchor="middle")
+        row += _rect(MARGIN + 14, y + 14, box, box, 16, SLOT_LIGHT)
+        row += _t(MARGIN + 14 + box / 2, y + h / 2 + font * 0.36, str(i + 1), font, WHITE, bold=True, anchor="middle")
         label = fit(name, font, CW - box - 80, bold=True)
         row += _t(MARGIN + box + 44, y + h / 2 + font * 0.36, label, font, theme["ink"], bold=True)
         out.append(row)
         y += step
     out.append(_rect(W / 2 - 330, pill_y, 660, pill_h, 55, BLUE, shadow=True))
-    out.append(_t(W / 2, pill_y + 72, spec["handle"], 50, "#ffffff", bold=True, anchor="middle"))
+    out.append(_t(W / 2, pill_y + 72, spec["handle"], 50, WHITE, bold=True, anchor="middle"))
     return f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">{"".join(out)}</svg>'
 
 

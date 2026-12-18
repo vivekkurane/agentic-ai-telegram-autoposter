@@ -4,11 +4,13 @@ import logging
 import os
 from dataclasses import dataclass
 
+from . import brand as B
+
 log = logging.getLogger(__name__)
 
 # Requirements allow claude-3-7-sonnet-latest or claude-sonnet-4-6. Override with ANTHROPIC_MODEL.
 DEFAULT_MODEL = "claude-sonnet-4-6"
-DEFAULT_HANDLE = "@AgenticAIGenAI"
+DEFAULT_HANDLE = B.TELEGRAM_HANDLE
 DEFAULT_HISTORY_PATH = "history.json"
 DEFAULT_APPROVAL_TIMEOUT_MIN = 60
 

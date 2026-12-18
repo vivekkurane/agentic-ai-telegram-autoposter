@@ -20,6 +20,7 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(entry, {
             "date": "2026-12-09", "slot": "am", "pillar": "repos", "headline": "Headline",
             "urls": ["https://x.y"], "status": "published", "notes": ["a", "b"], "try_it": "pip install x",
+            "image_source": "text",  # P1.3-0: no card was attached, so the post went out as text
         })
 
     def test_post_without_notes_has_no_empty_fields(self):
