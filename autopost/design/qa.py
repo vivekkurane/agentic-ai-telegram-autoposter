@@ -51,6 +51,8 @@ def _min_size(t: Text, prof: Profile) -> int:
         return prof.min_code
     if t.role in ("text:body", "text:subtitle", "text:try_it"):
         return prof.min_body
+    if t.role == "text:flow":
+        return prof.min_diagram
     return prof.min_text
 
 

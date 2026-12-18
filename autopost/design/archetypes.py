@@ -11,6 +11,8 @@ from .scene import Background, Scene
 
 TITLE_BASE = {"display": 72, "balanced": 64, "compact": 58}
 FLEX_CAP = 56  # the most a flexible gap may grow
+LEAD_SHARE = 0.6  # of the room left after that, the share given to the gap between header and body
+LEAD_CAP = 120  # and the most that gap may take in addition (at scale 1)
 
 
 def _body(ctx: Ctx) -> list[Section | Gap]:
@@ -57,7 +59,7 @@ def sequence(ctx: Ctx) -> list[Section | Gap]:
     if a == "typographic":
         items.append(Gap(ctx.s(30), flex=True))
         items.append(Section(4, lambda y: [C.Rect(ctx.x0, y, 96, 4, ctx.ident, r=2)], "rule"))
-    items.append(Gap(ctx.s(40), flex=True))
+    items.append(Gap(ctx.s(40), flex=True, lead=True))
     items += _body(ctx)
     for extra in _extras(ctx):
         items += [Gap(ctx.s(28), flex=True), extra]
@@ -73,11 +75,14 @@ def build(ctx: Ctx, background: Background) -> Scene:
     spare = bottom - top - used
     flex = [item for item in items if isinstance(item, Gap) and item.flex]
     grow = min(FLEX_CAP * ctx.scale, spare / len(flex)) if flex else 0.0
+    # A short card: after the ordinary gaps are as wide as they go, part of the room that is still left goes between
+    # the header and the body, so the body sits lower and the card reads as balanced rather than top-heavy.
+    lead_extra = min((spare - grow * len(flex)) * LEAD_SHARE, LEAD_CAP * ctx.scale) if flex else 0.0
     scene = Scene(ctx.prof.width, ctx.prof.height, background)
     y = float(top)
     for item in items:
         if isinstance(item, Gap):
-            y += item.h + (grow if item.flex else 0)
+            y += item.h + (grow if item.flex else 0) + (lead_extra if item.lead else 0)
         else:
             scene.nodes += item.place(y)
             y += item.h

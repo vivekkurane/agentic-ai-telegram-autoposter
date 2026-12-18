@@ -43,6 +43,22 @@ def compatible(content: Content) -> list[tuple[str, str]]:
     return out
 
 
+CODE_CANDIDATES = 3  # a post with code can be shown as: code spotlight, workflow (if it has a flow), or steps
+
+
+def _code_archetype(choices: list[str], content: Content, recent: list[dict], seed: str) -> str:
+    """For a post with code: whichever of the first few suitable archetypes was used least in the last posts, and not
+    the previous post's archetype when another will do. Every layout can show the code (non-spotlight layouts add a
+    code panel), so a feed of code posts is not all the same layout. Deterministic: ties go by a hash of the post."""
+    pool = [a for a in choices if a in ("code_spotlight", "workflow", "steps")][:CODE_CANDIDATES] or choices[:1]
+    last = recent[-1].get("archetype") if recent else None
+    pool = [a for a in pool if a != last] or pool
+    used = [r.get("archetype") for r in recent]
+    fewest = min(used.count(a) for a in pool)
+    least = [a for a in pool if used.count(a) == fewest]
+    return least[_h(seed, "code-archetype") % len(least)]
+
+
 def blocks(archetype: str, content: Content) -> list[dict]:
     out = [{"component": "tag_pill", "text_ref": "tag"}, {"component": "title", "text_ref": "title"}]
     if content.subtitle:
@@ -101,6 +117,8 @@ def pick_spec(content: Content, recent: Iterable[dict] = (), *, allow_light: boo
     banned = last_two[0] if len(last_two) == 2 and last_two[0] == last_two[1] else None
     choices = [a for a in archetypes if a != banned] or archetypes
     archetype = choices[0]
+    if content.code:
+        archetype = _code_archetype(choices, content, recent, seed)
 
     variants = [v for a, v in options if a == archetype]
     last_variant = next((r.get("variant") for r in reversed(recent) if r.get("archetype") == archetype), None)

@@ -9,6 +9,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 from .. import brand as B
 from ..icons import ICONS
+from . import measure as M
 from .scene import Arc, Background, Circle, Icon, Line, Polygon, Rect, Scene, Text
 
 SANS = B.FAMILIES["sans"]
@@ -59,12 +60,29 @@ def _arc(a: Arc) -> str:
             f'fill="none" stroke="{a.stroke}" stroke-width="{_n(a.width)}"{_opacity(a.opacity)}/>')
 
 
+def _glyph_xs(start: float, text: str, size: int, weight: int) -> str:
+    """One x position per character (monospace: a fixed advance). Positioning each character on its own stops the
+    font's ligatures, so `>=`, `!=`, `->` and `==` are drawn as typed, not as one joined symbol."""
+    advance = M.width("x", size, weight, True)
+    return " ".join(_n(round(start + i * advance, 2)) for i in range(len(text)))
+
+
 def _text(t: Text) -> str:
     family = MONO if t.mono else SANS
     anchor = ' text-anchor="middle"' if t.anchor == "middle" else ""
     out = []
     for i, line in enumerate(t.lines):
         y = t.y + i * t.line_h + t.baseline
+        if t.mono:  # code and numerals: place every character, always from the left edge
+            left = t.x - t.widths[i] / 2 if t.anchor == "middle" else t.x
+            parts, offset = [], 0
+            for piece, colour in line:
+                xs = _glyph_xs(left + offset, piece, t.size, t.weight)
+                parts.append(f'<tspan x="{xs}" fill="{colour}">{escape(piece)}</tspan>')
+                offset += M.width("x", t.size, t.weight, True) * len(piece)
+            out.append(f'<text y="{_n(y)}" font-family={quoteattr(family)} font-size="{t.size}" '
+                       f'font-weight="{t.weight}" fill="{line[0][1]}" xml:space="preserve">{"".join(parts)}</text>')
+            continue
         if len(line) == 1:
             inner = escape(line[0][0])
             fill = line[0][1]
