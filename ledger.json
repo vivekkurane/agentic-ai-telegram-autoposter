@@ -411,5 +411,20 @@
     "checkpoint": true,
     "send_started": "2026-12-17T19:06:30+05:30",
     "message_id": 81
+  },
+  {
+    "slot_id": "2026-12-18-1000-IST",
+    "date": "2026-12-18",
+    "slot": "am",
+    "attempts": 1,
+    "pillar": "workflows",
+    "status": "publishing",
+    "trigger": "external",
+    "run_id": "50225173582",
+    "started_at": "2026-12-18T10:03:52+05:30",
+    "updated_at": "2026-12-18T10:04:58+05:30",
+    "rev": 3,
+    "headline": "Score RAG With Four Ragas Metrics, Not Vibes",
+    "checkpoint": true
   }
 ]
