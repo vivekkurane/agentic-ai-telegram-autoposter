@@ -304,6 +304,26 @@ colours.
 Each new `history.json` entry also records `image_source`: `svg` (Claude-designed card), `card` (standard card),
 `album` (album cards), or `text` (no picture). Polls have none, and older entries simply lack the field.
 
+## Design engine preview (P1.3-1a, offline)
+
+`autopost/design/` is a code-built design system for post cards. A **DesignSpec** (JSON, checked against a
+schema) picks an archetype (steps, workflow, code spotlight, comparison, typographic), a variant, one of eight
+palettes from `brand.json` (`design.palettes`, five dark and three light) and a few style options. It never holds the post's
+words: every block refers to approved card text, so nothing can be invented. The engine measures the text with the
+same font files resvg draws with, lays the card out, and runs Visual QA (overflow, overlap, safe margins,
+container fit, contrast, minimum font size, glyph coverage, every text present exactly once, brand handle and
+footer, SVG safety, and a post-render check that ink only lands where text was laid out). A layout that fails QA
+is never used: smaller type, a variant without the optional extras, another variant or another archetype is tried.
+
+The pipeline does **not** use it yet: posts are made exactly as before. To look at it:
+
+```bash
+python -m autopost.design --preview          # dark palettes; add --light for all eight
+```
+
+This writes `preview/p13-1a/` (ignored by git): every stored card designed in order by the rule-based picker
+(`feed.png`), one contact sheet per palette with every layout (`matrix_<palette>.png`) and `summary.json`.
+
 ## Stronger sources
 
 Search results only give a short snippet each, so before drafting a regular post (not the roundup) the bot:

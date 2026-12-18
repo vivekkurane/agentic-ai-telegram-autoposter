@@ -27,6 +27,10 @@ REEL_THEME_KEYS = ("bg", "dots", "ink", "muted", "card", "line", "chip", "spoken
 REEL_COLORS = ("blue", "orange", "green", "red", "terminal", "terminal_text", "shadow", "white", "card_ink",
                "slot_light", "slot_dark", "badge_light", "badge_dark", "star", "plane")
 TEXT_KEYS = ("card_footer", "svg_footer", "caption_footer", "caption_footer_marker")
+DESIGN_PALETTE_COLORS = ("bg", "bg2", "surface", "line", "text", "soft", "muted", "mark", "code_bg", "code_text")
+DESIGN_MODES = ("dark", "light")
+DESIGN_ACCENTS = 3
+_PALETTE_ID = re.compile(r"[a-z][a-z_-]{1,23}")
 _HEX = re.compile(r"#[0-9a-f]{6}")
 
 
@@ -126,6 +130,28 @@ def validate(data: object) -> None:
     _colours(_section(data, "reel.colors"), REEL_COLORS, "reel.colors")
     _colour_list(data["reel"].get("window_dots"), "reel.window_dots")
 
+    if "design" in data:  # optional: the P1.3-1 design engine's palettes; nothing else reads it
+        _validate_design(data)
+
+
+def _validate_design(data: dict) -> None:
+    palettes = _section(data, "design.palettes")
+    if not palettes:
+        raise BrandError("brand.json 'design.palettes' must hold at least one palette")
+    for pid, palette in palettes.items():
+        path = f"design.palettes.{pid}"
+        if not _PALETTE_ID.fullmatch(pid):
+            raise BrandError(f"brand.json palette id {pid!r} must be 2-24 lowercase letters, '-' or '_'")
+        if not isinstance(palette, dict):
+            raise BrandError(f"brand.json '{path}' must be an object")
+        if palette.get("mode") not in DESIGN_MODES:
+            raise BrandError(f"brand.json '{path}.mode' must be one of {DESIGN_MODES}")
+        _colours(palette, DESIGN_PALETTE_COLORS, path)
+        accents = palette.get("accents")
+        _colour_list(accents, f"{path}.accents")
+        if len(accents) != DESIGN_ACCENTS:
+            raise BrandError(f"brand.json '{path}.accents' must hold exactly {DESIGN_ACCENTS} colours")
+
 
 def load(path: str = BRAND_PATH):
     """Read and check brand.json; returns a read-only view of it."""
@@ -166,6 +192,10 @@ PDF_COLORS_MAP = BRAND["pdf"]["colors"]
 # ----- Reel profile -------------------------------------------------------------------------------------------------
 REEL = BRAND["reel"]
 REEL_COLORS_MAP = REEL["colors"]
+
+
+# ----- Design engine palettes (P1.3-1; optional section) ------------------------------------------------------------
+DESIGN_PALETTES = BRAND["design"]["palettes"] if "design" in BRAND else MappingProxyType({})
 
 
 def reel_theme(name: str) -> dict:
