@@ -1090,5 +1090,55 @@
         "Ragas"
       ]
     }
+  },
+  {
+    "date": "2026-12-18",
+    "slot": "mid",
+    "pillar": "research",
+    "headline": "Why Multi-Agent Systems Miss What Only One Agent Knows",
+    "urls": [
+      "https://arxiv.org/html/2612.24280"
+    ],
+    "status": "published",
+    "message_id": 87,
+    "entry_id": "2026-12-18-1400-IST/50257420405/1/published",
+    "notes": [
+      "Echo: with Gemma, 87% of messages repeat known facts at 4 agents, 98% at 17.",
+      "Gemma accuracy rose from 30.0% to 93.8%, above all ten baselines.",
+      "Agents broadcast 8-byte fact fingerprints and relay only what a recipient lacks."
+    ],
+    "try_it": "Open the AgentEcho repo and run your multi-agent task with and without the fingerprint back-channel.",
+    "card": {
+      "title": "More Agents, More Echo",
+      "subtitle": "Why agent teams follow shared facts and miss hidden ones",
+      "points": [
+        {
+          "head": "The hidden-profile trap",
+          "body": "Right-answer facts are split across agents. Shared facts point to the wrong answer.",
+          "icon": "bug_report"
+        },
+        {
+          "head": "Echo repeats shared facts",
+          "body": "Agents tell recipients what they already know. More agents repeat shared facts more.",
+          "icon": "sync"
+        },
+        {
+          "head": "Make holdings visible",
+          "body": "Each agent broadcasts 8-byte fingerprints of its facts, not the facts themselves.",
+          "icon": "visibility"
+        },
+        {
+          "head": "Relay only the gaps",
+          "body": "An agent sends a fact only if some recipient lacks it. Each fact lands once.",
+          "icon": "filter_alt"
+        }
+      ],
+      "code": [],
+      "highlight": [
+        "More Agents",
+        "Echo"
+      ]
+    },
+    "image_source": "svg"
   }
 ]
