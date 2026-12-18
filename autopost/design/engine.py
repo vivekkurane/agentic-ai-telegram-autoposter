@@ -1,0 +1,139 @@
+"""The layout engine: DesignSpec + Content -> checked Scene -> SVG -> PNG.
+
+For the spec's archetype it tries the chosen variant first, then smaller type, then without the optional extras
+("Try it", then the flow strip), then the archetype's other variants. Each attempt is measured only (no drawing)
+until one passes every Scene check; that one is drawn and checked again as SVG and PNG. If nothing passes, LayoutError
+lists the last issues, and `render_any` moves on to other archetypes that suit the content.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field, replace
+
+from . import qa, raster
+from .archetypes import build
+from .components import Ctx, Misfit
+from .palettes import PALETTES, blend, identity
+from .profiles import TG_CARD, Profile
+from .scene import Background, Scene
+from .spec import RECIPES, Content, DesignSpec, shape_issues
+from .svgout import to_svg
+
+SCALES = (1.12, 1.0, 0.92, 0.85, 0.78, 0.72)
+START = {"display": 0, "balanced": 1, "compact": 2}
+MAX_BUILDS = 60  # measured layouts per archetype (each is a few ms; nothing is drawn until one passes)
+
+
+class LayoutError(RuntimeError):
+    def __init__(self, issues: list, attempts: int):
+        detail = "; ".join(str(i) for i in issues[:3]) or "no layout fits"
+        super().__init__(f"no layout passed after {attempts} attempts: {detail}")
+        self.issues = issues
+        self.attempts = attempts
+
+
+@dataclass
+class RenderResult:
+    png: bytes | None
+    svg: str | None
+    scene: Scene
+    warnings: list = field(default_factory=list)
+    meta: dict = field(default_factory=dict)
+
+
+def background_for(spec: DesignSpec, palette, ident: str) -> tuple[Background, tuple[str, ...]]:
+    """The background and every colour a text on the page may sit on (for the contrast check: worst case counts)."""
+    bg = Background(spec.background, palette.bg, palette.bg2, palette.line, ident, spec.intensity)
+    page = [palette.bg] if spec.background == "solid" else [palette.bg, palette.bg2]
+    if spec.background in ("grid", "dots"):
+        page += [blend(palette.line, c, bg.pattern_opacity) for c in tuple(page)]
+    if spec.background == "glow":
+        page += [blend(ident, palette.bg, bg.glow_opacity), blend(ident, palette.bg2, bg.glow_opacity)]
+    return bg, tuple(dict.fromkeys(page))
+
+
+def _drops(spec: DesignSpec, content: Content) -> list[frozenset[str]]:
+    drops = [frozenset()]
+    if content.try_it and "callout" in spec.components:
+        drops.append(frozenset({"try_it"}))
+    if content.flow and spec.archetype != "workflow" and "flow_row" in spec.components:
+        drops.append(drops[-1] | {"flow"})
+    return drops
+
+
+def _optional_drawn(spec: DesignSpec, content: Content, drop: frozenset[str]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    if content.flow and spec.wants_flow and "flow" not in drop:
+        out.update({f"flow[{i}]": label for i, label in enumerate(content.flow)})
+    if content.try_it and "callout" in spec.components and "try_it" not in drop:
+        out["try_it"] = content.try_it
+    return out
+
+
+def render(spec: DesignSpec, content: Content, prof: Profile = TG_CARD, *, draw: bool = True) -> RenderResult:
+    started = time.perf_counter()
+    palette = PALETTES[spec.palette]
+    ident = identity(content.pillar_key)
+    background, page = background_for(spec, palette, ident)
+    variants = [spec.variant] + [v for v in RECIPES[spec.archetype].variants
+                                 if v != spec.variant and not shape_issues(spec.archetype, v, content)]
+    attempts = 0
+    last: list = []
+    for variant in variants:
+        vspec = replace(spec, variant=variant)
+        for drop in _drops(vspec, content):
+            for scale in SCALES[START[spec.scale]:]:
+                if attempts >= MAX_BUILDS:
+                    raise LayoutError(last, attempts)
+                attempts += 1
+                ctx = Ctx(content, vspec, palette, prof, scale, ident, page, drop)
+                try:
+                    scene = build(ctx, background)
+                except Misfit as exc:
+                    last = [qa.Issue("misfit", "block", str(exc))]
+                    continue
+                optional = _optional_drawn(vspec, content, drop)
+                issues = qa.check_scene(scene, prof, content, optional=optional)
+                if qa.blocking(issues):
+                    last = issues
+                    continue
+                meta = {
+                    "archetype": vspec.archetype, "variant": variant, "palette": palette.id, "style": vspec.style,
+                    "background": vspec.background, "scale": scale, "dropped": sorted(drop), "attempts": attempts,
+                }
+                scene.meta.update(meta)
+                if not draw:
+                    return RenderResult(None, None, scene, issues, meta)
+                svg = to_svg(scene)
+                svg_issues = qa.check_svg(svg, prof)
+                if qa.blocking(svg_issues):
+                    last = svg_issues
+                    continue
+                png = raster.render(svg, prof.width, prof.height)
+                ink = raster.render(to_svg(scene, text_only=True), prof.width, prof.height)
+                png_issues = qa.check_png(png, scene, prof, ink)
+                if qa.blocking(png_issues):
+                    last = png_issues
+                    continue
+                meta["render_ms"] = round((time.perf_counter() - started) * 1000)
+                return RenderResult(png, svg, scene, issues + svg_issues + png_issues, meta)
+    raise LayoutError(last, attempts)
+
+
+def render_any(spec: DesignSpec, content: Content, prof: Profile = TG_CARD, *, draw: bool = True) -> RenderResult:
+    """`render`, then other archetypes that suit the content (same palette and background) if the spec's fails."""
+    from .fallback import alternatives
+
+    try:
+        return render(spec, content, prof, draw=draw)
+    except LayoutError as first:
+        error = first
+    for alt in alternatives(content, spec):
+        try:
+            result = render(alt, content, prof, draw=draw)
+        except LayoutError as exc:
+            error = exc
+            continue
+        result.meta["fell_back_from"] = f"{spec.archetype}/{spec.variant}"
+        return result
+    raise error
