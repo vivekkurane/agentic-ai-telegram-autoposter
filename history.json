@@ -1035,5 +1035,60 @@
     "status": "published",
     "message_id": 81,
     "entry_id": "2026-12-17-1900-IST/50064387220/1/published"
+  },
+  {
+    "date": "2026-12-18",
+    "slot": "am",
+    "pillar": "workflows",
+    "headline": "Score RAG With Four Ragas Metrics, Not Vibes",
+    "urls": [
+      "https://www.c-sharpcorner.com/article/how-to-build-a-rag-evaluation-pipeline-with-python-metrics-ragas-and-testing-2"
+    ],
+    "status": "published",
+    "message_id": 86,
+    "entry_id": "2026-12-18-1000-IST/50225173582/1/published",
+    "notes": [
+      "Faithfulness checks that answer claims are supported by the retrieved context only.",
+      "Low context recall means retrieval missed facts that the reference answer needs.",
+      "Low context precision means relevant chunks were ranked too low in the results."
+    ],
+    "try_it": "Write 10 questions with reference answers, run Ragas on them, and rerun after every chunking or prompt change.",
+    "card": {
+      "title": "Diagnose RAG failures with four Ragas metrics",
+      "subtitle": "Split retrieval problems from generation problems before you tune anything",
+      "points": [
+        {
+          "head": "Build a small dataset",
+          "body": "Collect questions, retrieved contexts, generated answers and reference answers."
+        },
+        {
+          "head": "Score retrieval",
+          "body": "Context precision checks ranking. Context recall checks coverage of needed facts.",
+          "icon": "manage_search"
+        },
+        {
+          "head": "Score generation",
+          "body": "Faithfulness checks grounding. Answer relevancy checks that the question is answered.",
+          "icon": "fact_check"
+        },
+        {
+          "head": "Fix, then re-run",
+          "body": "Investigate low-scoring cases, change one thing, and repeat the evaluation.",
+          "icon": "sync"
+        }
+      ],
+      "code": [],
+      "flow": [
+        "Dataset",
+        "Run Ragas",
+        "Read scores",
+        "Fix stage",
+        "Re-run"
+      ],
+      "highlight": [
+        "RAG",
+        "Ragas"
+      ]
+    }
   }
 ]
