@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from . import brand as B
 from .pillars import Pillar
 from .urls import normalize_url
 
@@ -27,13 +28,13 @@ OWN_HOSTS = ("t.me", "telegram.me", "telegra.ph")
 
 
 def footer_for(handle: str) -> str:
-    return f"📲 Forward to an AI builder | Join {handle}"
+    return B.TEXT["caption_footer"].replace("{handle}", handle)
 
 
 def ensure_footer(text: str, handle: str) -> str:
     lines = text.rstrip().splitlines()
     # Drop any footer the model wrote (and trailing blanks) so ours is exact.
-    while lines and (not lines[-1].strip() or "Forward to an AI builder" in lines[-1]):
+    while lines and (not lines[-1].strip() or B.TEXT["caption_footer_marker"] in lines[-1]):
         lines.pop()
     return "\n".join(lines) + "\n\n" + footer_for(handle)
 

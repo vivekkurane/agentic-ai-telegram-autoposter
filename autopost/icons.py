@@ -5,7 +5,9 @@ icon is one glyph. Only the names below are accepted: anything else is dropped a
 """
 from __future__ import annotations
 
-FONT_FILE = "MaterialIcons-Regular.ttf"
+from . import brand as B
+
+FONT_FILE = B.FONT_FILES["icons"]
 
 _CODEPOINTS = {
     "search": 0xE8B6, "manage_search": 0xF02F, "travel_explore": 0xE2DB, "visibility": 0xE8F4,

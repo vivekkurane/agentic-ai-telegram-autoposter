@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "_about": "Single source of the channel's visual identity (P1.3-0). Values are today's exact values; changing one changes the cards, PDFs, reels and prompts that use it. Colours are lowercase #rrggbb. The Telegram and Reel profiles are deliberately different designs.",
+  "channel": {
+    "telegram_handle": "@AgenticAIGenAI",
+    "telegram_link": "t.me/AgenticAIGenAI",
+    "instagram_handle": "@agenticai.genai"
+  },
+  "assets": {
+    "fonts_dir": "assets/fonts",
+    "logo": "assets/logo.png"
+  },
+  "fonts": {
+    "files": {
+      "sans_variable": "IBMPlexSans.ttf",
+      "mono_variable": "JetBrainsMono.ttf",
+      "sans_regular": "IBMPlexSans-Regular.ttf",
+      "sans_bold": "IBMPlexSans-Bold.ttf",
+      "mono_regular": "JetBrainsMono-Regular.ttf",
+      "icons": "MaterialIcons-Regular.ttf"
+    },
+    "families": {
+      "sans": "IBM Plex Sans",
+      "mono": "JetBrains Mono",
+      "icons": "Material Icons"
+    }
+  },
+  "text": {
+    "card_footer": "Save  |  Forward to an AI builder",
+    "svg_footer": "Save | Forward to an AI builder",
+    "caption_footer": "📲 Forward to an AI builder | Join {handle}",
+    "caption_footer_marker": "Forward to an AI builder"
+  },
+  "telegram": {
+    "default_accent": "repos",
+    "accents": {
+      "repos": {"color": "#38bdf8", "name": "sky blue"},
+      "workflows": {"color": "#a78bfa", "name": "violet"},
+      "research": {"color": "#34d399", "name": "emerald green"},
+      "roundup": {"color": "#fbbf24", "name": "amber"},
+      "cheatsheet": {"color": "#f472b6", "name": "pink"},
+      "interview": {"color": "#fb923c", "name": "orange"},
+      "studynotes": {"color": "#2dd4bf", "name": "teal"}
+    },
+    "colors": {
+      "bg_top": "#0b1020",
+      "bg_bottom": "#161e3a",
+      "white": "#f8fafc",
+      "muted": "#94a3b8",
+      "soft": "#cbd5e1",
+      "panel": "#1e293b",
+      "code_bg": "#080c18",
+      "code_text": "#e2e8f0",
+      "tint_base": "#0e142a",
+      "yellow": "#facc15",
+      "ink": "#111827",
+      "svg_code_bg": "#050816"
+    },
+    "steps": ["#38bdf8", "#34d399", "#a78bfa", "#fb923c"]
+  },
+  "pdf": {
+    "colors": {
+      "ink": "#0f172a",
+      "muted": "#475569",
+      "title": "#ffffff",
+      "rule": "#e2e8f0"
+    }
+  },
+  "reel": {
+    "themes": {
+      "light": {
+        "bg": "#f3f3f6", "dots": "#e8e8ed", "ink": "#111318", "muted": "#8a8c98", "card": "#ffffff",
+        "line": "#e3e3e9", "chip": "#ffffff", "spoken": "#111318", "unspoken": "#a4a6b2"
+      },
+      "dark": {
+        "bg": "#0c0d10", "dots": "#18191f", "ink": "#f4f4f7", "muted": "#8d8f9c", "card": "#1b1c22",
+        "line": "#2b2c34", "chip": "#1b1c22", "spoken": "#f4f4f7", "unspoken": "#6d6f7c"
+      }
+    },
+    "colors": {
+      "blue": "#2f4bd8",
+      "orange": "#e0603a",
+      "green": "#22a06b",
+      "red": "#e5484d",
+      "terminal": "#0b0c0f",
+      "terminal_text": "#e5e7ef",
+      "shadow": "#10131f",
+      "white": "#ffffff",
+      "card_ink": "#111318",
+      "slot_light": "#16171c",
+      "slot_dark": "#2a2b33",
+      "badge_light": "#e8ebff",
+      "badge_dark": "#2a2c44",
+      "star": "#e6a700",
+      "plane": "#2aa3de"
+    },
+    "window_dots": ["#ff5f57", "#febc2e", "#28c840"]
+  }
+}

@@ -13,15 +13,18 @@ import os
 import re
 from xml.sax.saxutils import escape
 
+from . import brand as B
 from .card import ACCENTS, DEFAULT_ACCENT, FONT_DIR, drawable_text
 
 log = logging.getLogger(__name__)
 
-LINK = "t.me/AgenticAIGenAI"
-FONT_FILES = {"Body": "IBMPlexSans-Regular.ttf", "Bold": "IBMPlexSans-Bold.ttf", "Mono": "JetBrainsMono-Regular.ttf"}
+LINK = B.TELEGRAM_LINK  # the channel link printed on the cover and every page (brand.json channel.telegram_link)
+FONT_FILES = {"Body": B.FONT_FILES["sans_regular"], "Bold": B.FONT_FILES["sans_bold"], "Mono": B.FONT_FILES["mono_regular"]}
 BUILTIN = {"Body": "Helvetica", "Bold": "Helvetica-Bold", "Mono": "Courier"}
-NAVY, NAVY_2 = "#0b1020", "#161e3a"
-INK, MUTED = "#0f172a", "#475569"
+NAVY, NAVY_2 = B.TG_COLORS["bg_top"], B.TG_COLORS["bg_bottom"]
+INK, MUTED = B.PDF_COLORS_MAP["ink"], B.PDF_COLORS_MAP["muted"]
+TITLE, RULE = B.PDF_COLORS_MAP["title"], B.PDF_COLORS_MAP["rule"]
+CODE_TEXT, CODE_BG, COVER_MUTED, COVER_SOFT = B.TG_COLORS["code_text"], B.TG_COLORS["bg_top"], B.TG_COLORS["muted"], B.TG_COLORS["soft"]
 
 
 def _hex(rgb: tuple[int, int, int], darken: float = 1.0) -> str:
@@ -79,7 +82,7 @@ def build_pdf(headline: str, intro: str, cards, *, pillar_key: str, handle: str,
     s_key = style("key", "Bold", 11, 15, INK)
     s_head = style("head", "Bold", 11, 15, INK)
     s_body = style("body", "Body", 10.5, 15, MUTED)
-    s_code = style("code", "Mono", 8.8, 12.5, "#e2e8f0")
+    s_code = style("code", "Mono", 8.8, 12.5, CODE_TEXT)
     s_close = style("close", "Body", 11.5, 17, INK)
 
     def cover(canvas, doc):
@@ -95,7 +98,7 @@ def build_pdf(headline: str, intro: str, cards, *, pillar_key: str, handle: str,
         canvas.setFillColor(colors.HexColor(_hex(accent)))
         canvas.setFont(f["Bold"], 11)
         canvas.drawString(margin, 22 * mm, handle)
-        canvas.setFillColor(colors.HexColor("#94a3b8"))
+        canvas.setFillColor(colors.HexColor(COVER_MUTED))
         canvas.setFont(f["Body"], 10)
         canvas.drawString(margin, 16 * mm, LINK)
         canvas.restoreState()
@@ -104,7 +107,7 @@ def build_pdf(headline: str, intro: str, cards, *, pillar_key: str, handle: str,
         canvas.saveState()
         canvas.setFillColor(colors.HexColor(_hex(accent)))
         canvas.rect(0, height - 4 * mm, width, 4 * mm, stroke=0, fill=1)
-        canvas.setFillColor(colors.HexColor("#94a3b8"))
+        canvas.setFillColor(colors.HexColor(COVER_MUTED))
         canvas.setFont(f["Body"], 8.5)
         canvas.drawString(margin, 11 * mm, f"{handle}   |   {LINK}")
         canvas.drawRightString(width - margin, 11 * mm, str(doc.page - 1))
@@ -117,9 +120,9 @@ def build_pdf(headline: str, intro: str, cards, *, pillar_key: str, handle: str,
     doc.addPageTemplates([PageTemplate("cover", [cover_frame], onPage=cover), PageTemplate("body", [body_frame], onPage=page)])
 
     story = [
-        Paragraph(_t(title_clean), style("title", "Bold", 30, 37, "#ffffff")),
+        Paragraph(_t(title_clean), style("title", "Bold", 30, 37, TITLE)),
         Spacer(1, 7 * mm),
-        Paragraph(_t(intro), style("intro", "Body", 13.5, 20, "#cbd5e1")),
+        Paragraph(_t(intro), style("intro", "Body", 13.5, 20, COVER_SOFT)),
         NextPageTemplate("body"),
         PageBreak(),
     ]
@@ -137,7 +140,7 @@ def build_pdf(headline: str, intro: str, cards, *, pillar_key: str, handle: str,
         for point in card.points:
             row = Table([[Paragraph(f"<b>{_t(point.head)}</b>", s_head), Paragraph(_t(point.body), s_body)]], colWidths=[inner * 0.32, inner * 0.68])
             row.setStyle(TableStyle([
-                ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.4, colors.HexColor("#e2e8f0")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.4, colors.HexColor(RULE)),
                 ("LEFTPADDING", (0, 0), (-1, -1), 2), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
                 ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
             ]))
@@ -145,7 +148,7 @@ def build_pdf(headline: str, intro: str, cards, *, pillar_key: str, handle: str,
         if card.code:
             code = Table([[XPreformatted(escape("\n".join(card.code)), s_code)]], colWidths=[inner])
             code.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#0b1020")), ("LEFTPADDING", (0, 0), (-1, -1), 10),
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(CODE_BG)), ("LEFTPADDING", (0, 0), (-1, -1), 10),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 10), ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
             ]))
             block += [Spacer(1, 3 * mm), code]

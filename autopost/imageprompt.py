@@ -5,20 +5,16 @@ can only be what the channel already published. The same prompt feeds the automa
 """
 from __future__ import annotations
 
+from . import brand as B
 from .card import CardSpec, drawable_text, label_text
 from .pillars import PILLARS
 
-ACCENT_NAMES = {
-    "repos": "sky blue",
-    "workflows": "violet",
-    "research": "emerald green",
-    "roundup": "amber",
-    "cheatsheet": "pink",
-    "interview": "orange",
-    "studynotes": "teal",
-}
-TELEGRAM_HANDLE = "@AgenticAIGenAI"
-INSTAGRAM_HANDLE = "@agenticai.genai"
+ACCENT_NAMES = dict(B.TG_ACCENT_NAME)
+DEFAULT_ACCENT_NAME = B.TG_ACCENT_NAME[B.TG_DEFAULT_ACCENT]
+TELEGRAM_HANDLE = B.TELEGRAM_HANDLE
+INSTAGRAM_HANDLE = B.INSTAGRAM_HANDLE
+# The prompt quotes the card background in upper case (#0B1020); the values come from brand.json.
+_BG = f"{B.TG_COLORS['bg_top'].upper()} to {B.TG_COLORS['bg_bottom'].upper()}"
 WIDE_POINTS = 3
 
 
@@ -38,7 +34,7 @@ def build_prompt(
     """The prompt for a 4:5 portrait infographic, or a 1.91:1 wide one (LinkedIn and X) when wide=True."""
     pillar = PILLARS.get(pillar_key)
     tag = label_text(pillar.label).upper() if pillar and pillar.label else ""
-    accent = ACCENT_NAMES.get(pillar_key, "sky blue")
+    accent = ACCENT_NAMES.get(pillar_key, DEFAULT_ACCENT_NAME)
     highlight = ", ".join(f'"{w}"' for w in getattr(card, "highlight", ())) or "the one or two most important words"
     flow = getattr(card, "flow", ())
     points = card.points[:WIDE_POINTS] if wide else card.points
@@ -47,7 +43,7 @@ def build_prompt(
     lines = [
         f"Create a polished educational infographic for social media, {size}.",
         "",
-        "STYLE: modern tech explainer on a deep navy blue background (#0B1020 to #161E3A) with a soft glow. Clean flat "
+        f"STYLE: modern tech explainer on a deep navy blue background ({_BG}) with a soft glow. Clean flat "
         "vector icons, rounded panels with thin tinted borders, high contrast, large readable text, tidy spacing, "
         f"nothing cramped. Main accent colour: {accent}. Give the step panels different accent colours (blue, green, "
         "purple, orange).",

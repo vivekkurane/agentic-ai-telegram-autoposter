@@ -15,6 +15,7 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, replace
 
+from . import brand as B
 from .card import CardSpec, FONT_DIR, WIDTH, HEIGHT, _font, drawable_text, label_text
 from .icons import FONT_FILE, ICONS
 
@@ -28,21 +29,24 @@ FOOTER_Y = 1225  # below this line only the footer lives
 FOOTER_FIXED = ("save", "forward", "to", "an", "ai", "builder", "try", "it")
 FORBIDDEN_TAGS = {"image", "script", "foreignobject", "iframe", "audio", "video", "a", "animate", "set", "animatetransform"}
 SVG_NS = "{http://www.w3.org/2000/svg}"
-SANS, MONO = "IBMPlexSans.ttf", "JetBrainsMono.ttf"
+SANS, MONO = B.FONT_FILES["sans_variable"], B.FONT_FILES["mono_variable"]
+_C, _F = B.TG_COLORS, B.FAMILIES
+_STEPS = ", ".join(f"{c} {n}" for c, n in zip(B.TELEGRAM["steps"], ("blue", "green", "purple", "orange")))
 
-SYSTEM = """You are a visual designer who writes SVG. You output ONE complete SVG document and nothing else: no Markdown fence, no commentary.
+# Brand values (brand.json) are filled into the brief, so it reads exactly as before.
+SYSTEM = f"""You are a visual designer who writes SVG. You output ONE complete SVG document and nothing else: no Markdown fence, no commentary.
 
 CANVAS: width="1080" height="1350" viewBox="0 0 1080 1350", a 4:5 social-media infographic card. Keep a 72px outer margin; nothing touches the edges or overlaps.
-STYLE: dark navy background (a vertical gradient from #0b1020 to #161e3a, plus a soft glow of the ACCENT colour in one corner). Polished, professional, generous spacing, clear hierarchy.
-- A category pill at the top left (rounded rect, accent colour outline and text), then the title in white bold 62-68px, with the HIGHLIGHT words in yellow #facc15, then the subtitle in #94a3b8 at 30px.
+STYLE: dark navy background (a vertical gradient from {_C['bg_top']} to {_C['bg_bottom']}, plus a soft glow of the ACCENT colour in one corner). Polished, professional, generous spacing, clear hierarchy.
+- A category pill at the top left (rounded rect, accent colour outline and text), then the title in white bold 62-68px, with the HIGHLIGHT words in yellow {_C['yellow']}, then the subtitle in {_C['muted']} at 30px.
 - If a FLOW is given, draw it under the subtitle as a row of equal rounded boxes joined by arrows, labels bold 26px.
-- One rounded panel per step (rx 28, 3px border, tinted fill). Cycle accents: #38bdf8 blue, #34d399 green, #a78bfa purple, #fb923c orange. Inside each panel: a filled circle (diameter 88) with the step's icon glyph centred in it (icon font-size 56, dark #0b1020 on the accent), a bold step title (34px) and a one- or two-line description (28px, #cbd5e1).
-- If CODE is given, a dark rounded panel (#050816) with the command(s) in JetBrains Mono 28px, light colour, exactly as given, with no prompt symbol added.
-- A full-width yellow #facc15 rounded bar with dark text: the bold words "Try it:" followed by the TRY IT text (30px; two lines if needed).
-- Footer: the handle at the bottom left (bold 28px, accent colour) and "Save | Forward to an AI builder" at the bottom right (24px, #94a3b8), around y=1262.
+- One rounded panel per step (rx 28, 3px border, tinted fill). Cycle accents: {_STEPS}. Inside each panel: a filled circle (diameter 88) with the step's icon glyph centred in it (icon font-size 56, dark {_C['bg_top']} on the accent), a bold step title (34px) and a one- or two-line description (28px, {_C['soft']}).
+- If CODE is given, a dark rounded panel ({_C['svg_code_bg']}) with the command(s) in {_F['mono']} 28px, light colour, exactly as given, with no prompt symbol added.
+- A full-width yellow {_C['yellow']} rounded bar with dark text: the bold words "Try it:" followed by the TRY IT text (30px; two lines if needed).
+- Footer: the handle at the bottom left (bold 28px, accent colour) and "{B.TEXT['svg_footer']}" at the bottom right (24px, {_C['muted']}), around y=1262.
 
-FONTS (only these): font-family="IBM Plex Sans" with font-weight 400 or 700; font-family="JetBrains Mono"; font-family="Material Icons" for the icon glyphs, written as the numeric character reference given in the icon list.
-SVG DOES NOT WRAP TEXT. Break every paragraph into separate <text> lines yourself, each with explicit x and y. IBM Plex Sans averages 0.52 x font-size per character (bold 0.58), JetBrains Mono 0.6. Every line must fit inside its panel with at least 40px to spare on the right: break early, use two lines rather than a long one.
+FONTS (only these): font-family="{_F['sans']}" with font-weight 400 or 700; font-family="{_F['mono']}"; font-family="{_F['icons']}" for the icon glyphs, written as the numeric character reference given in the icon list.
+SVG DOES NOT WRAP TEXT. Break every paragraph into separate <text> lines yourself, each with explicit x and y. {_F['sans']} averages 0.52 x font-size per character (bold 0.58), {_F['mono']} 0.6. Every line must fit inside its panel with at least 40px to spare on the right: break early, use two lines rather than a long one.
 For title lines with highlighted words, use one <text> per line with <tspan> pieces that carry only fill; do not use transform attributes anywhere.
 TEXT RULES: use ONLY the text given to you, spelled exactly; the only extra words allowed are "Try it:", the footer text, and step numbers 1-9. Do not add numbers, claims, symbols, logos or other words. Escape & < > in text.
 No <image>, no external references, no scripts, no <foreignObject>, no <a>, no animation, no transform attributes."""
@@ -299,10 +303,8 @@ def _extract(raw: str) -> str:
     return match.group(0)
 
 
-ACCENT_NAMES = {
-    "repos": "sky blue #38bdf8", "workflows": "violet #a78bfa", "research": "emerald green #34d399",
-    "roundup": "amber #fbbf24", "cheatsheet": "pink #f472b6", "interview": "orange #fb923c", "studynotes": "teal #2dd4bf",
-}
+ACCENT_NAMES = {key: f"{B.TG_ACCENT_NAME[key]} {B.TG_ACCENT_HEX[key]}" for key in B.TG_ACCENT_HEX}
+DEFAULT_ACCENT_NAME = ACCENT_NAMES[B.TG_DEFAULT_ACCENT]
 
 
 def make_svg_card(client, model: str, card: CardSpec, *, pillar_key: str, tag: str, try_it: str, handle: str) -> tuple[bytes | None, str]:
@@ -310,7 +312,7 @@ def make_svg_card(client, model: str, card: CardSpec, *, pillar_key: str, tag: s
     from .drafter import request_options
 
     tag = label_text(tag)
-    prompt = build_prompt(card, pillar_key=pillar_key, tag=tag, try_it=try_it, handle=handle, accent_name=ACCENT_NAMES.get(pillar_key, "sky blue #38bdf8"))
+    prompt = build_prompt(card, pillar_key=pillar_key, tag=tag, try_it=try_it, handle=handle, accent_name=ACCENT_NAMES.get(pillar_key, DEFAULT_ACCENT_NAME))
     messages: list[dict] = [{"role": "user", "content": prompt}]
     reason = "no attempt was made"
     for attempt in range(1, MAX_ATTEMPTS + 1):
