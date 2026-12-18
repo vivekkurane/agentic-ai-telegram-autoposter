@@ -1,7 +1,8 @@
 """The layout engine: DesignSpec + Content -> checked Scene -> SVG -> PNG.
 
 For the spec's archetype it tries the chosen variant first, then smaller type, then without the optional extras
-("Try it", then the flow strip), then the archetype's other variants. Each attempt is measured only (no drawing)
+(the flow strip first: it is decoration and its labels never shrink below the diagram minimum; then "Try it"),
+then the archetype's other variants. A card that passes with room to spare is rebuilt once at 1.12x. Each attempt is measured only (no drawing)
 until one passes every Scene check; that one is drawn and checked again as SVG and PNG. If nothing passes, LayoutError
 lists the last issues, and `render_any` moves on to other archetypes that suit the content.
 """
@@ -22,6 +23,7 @@ from .svgout import to_svg
 SCALES = (1.12, 1.0, 0.92, 0.85, 0.78, 0.72)
 START = {"display": 0, "balanced": 1, "compact": 2}
 MAX_BUILDS = 60  # measured layouts per archetype (each is a few ms; nothing is drawn until one passes)
+GROW_SPARE = 0.18  # a card whose content leaves more than this share of the page empty may be drawn larger
 
 
 class LayoutError(RuntimeError):
@@ -53,11 +55,16 @@ def background_for(spec: DesignSpec, palette, ident: str) -> tuple[Background, t
 
 
 def _drops(spec: DesignSpec, content: Content) -> list[frozenset[str]]:
+    """What may be left out, in order: nothing, then the optional flow strip, then the "Try it" line as well.
+    (The flow strip goes first: it is decoration, "Try it" is something the reader can act on.) A workflow's flow
+    is its main diagram and is never dropped."""
     drops = [frozenset()]
-    if content.try_it and "callout" in spec.components:
-        drops.append(frozenset({"try_it"}))
-    if content.flow and spec.archetype != "workflow" and "flow_row" in spec.components:
-        drops.append(drops[-1] | {"flow"})
+    droppable_flow = bool(content.flow) and spec.archetype != "workflow" and "flow_row" in spec.components
+    has_try = bool(content.try_it) and "callout" in spec.components
+    if droppable_flow:
+        drops.append(frozenset({"flow"}))
+    if has_try:
+        drops.append(frozenset({"try_it"}) if not droppable_flow else frozenset({"flow", "try_it"}))
     return drops
 
 
@@ -68,6 +75,22 @@ def _optional_drawn(spec: DesignSpec, content: Content, drop: frozenset[str]) ->
     if content.try_it and "callout" in spec.components and "try_it" not in drop:
         out["try_it"] = content.try_it
     return out
+
+
+def _grow(scene, ctx, background, vspec, content, optional, prof, spec):
+    """For a short card (the content left a lot of the page empty at the size it first fitted): the same layout at the
+    largest size (1.12), if that also fits and passes every Scene check. A card the author asked to be compact is
+    left alone. Returns (scene, issues, scale) or None."""
+    top = SCALES[0]
+    area = prof.content_bottom - prof.margin
+    if spec.scale == "compact" or ctx.scale >= top or scene.meta.get("spare", 0) <= GROW_SPARE * area:
+        return None
+    try:
+        bigger = build(replace(ctx, scale=top), background)
+    except Misfit:
+        return None
+    issues = qa.check_scene(bigger, prof, content, optional=optional)
+    return None if qa.blocking(issues) else (bigger, issues, top)
 
 
 def render(spec: DesignSpec, content: Content, prof: Profile = TG_CARD, *, draw: bool = True) -> RenderResult:
@@ -97,6 +120,10 @@ def render(spec: DesignSpec, content: Content, prof: Profile = TG_CARD, *, draw:
                 if qa.blocking(issues):
                     last = issues
                     continue
+                grown = _grow(scene, ctx, background, vspec, content, optional, prof, spec)
+                if grown is not None:  # a short card: the same layout one size up filled the page better and passed
+                    scene, issues, scale = grown
+                    attempts += 1
                 meta = {
                     "archetype": vspec.archetype, "variant": variant, "palette": palette.id, "style": vspec.style,
                     "background": vspec.background, "scale": scale, "dropped": sorted(drop), "attempts": attempts,

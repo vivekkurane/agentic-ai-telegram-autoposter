@@ -54,6 +54,14 @@ class Ctx:
         """A font size at this scale, never below `floor` (the profile minimum for that kind of text)."""
         return max(floor, round(n * self.scale))
 
+    def diagram_size(self, n: float) -> int:
+        """A diagram label size at this scale. Never shrunk below the profile minimum to squeeze the diagram in:
+        the block does not fit instead, and the engine drops the optional strip or tries another layout."""
+        value = round(n * self.scale)
+        if value < self.prof.min_diagram:
+            raise Misfit(f"diagram labels would be {value}px, below {self.prof.min_diagram}px")
+        return value
+
 
 @dataclass
 class Section:
@@ -66,6 +74,7 @@ class Section:
 class Gap:
     h: float
     flex: bool = False  # may grow when the card has spare room
+    lead: bool = False  # the gap between the header and the body: takes extra room on a short card
 
 
 def _title_words(highlight: tuple[str, ...]) -> set[str]:
@@ -393,7 +402,7 @@ def flow_row(ctx: Ctx, *, hero: bool) -> Section:
     gap = ctx.s(46 if hero else 38)
     pw = (ctx.w - gap * (n - 1)) / n
     pad = ctx.s(16 if hero else 12)
-    size = ctx.size(30 if hero else 24, ctx.prof.min_text + (4 if hero else 0))
+    size = ctx.diagram_size(30 if hero else 26)
     fill_bg = (ctx.pal.surface,) if hero else ctx.page
     texts = [text(ctx, label, x=0, y=0, max_w=pw - 2 * pad, size=size, weight=600, fill=ctx.pal.text,
                   role="text:flow", ref=f"flow[{i}]", bg=fill_bg, lh=1.2, max_lines=2, anchor="middle")
@@ -427,7 +436,7 @@ def flow_loop(ctx: Ctx) -> Section:
     radius = ctx.s(205)
     node_w = ctx.s(250)
     pad = ctx.s(14)
-    size = ctx.size(28, ctx.prof.min_text + 4)
+    size = ctx.diagram_size(28)
     texts = [text(ctx, label, x=0, y=0, max_w=node_w - 2 * pad, size=size, weight=600, fill=ctx.pal.text,
                   role="text:flow", ref=f"flow[{i}]", bg=(ctx.pal.surface,), lh=1.2, max_lines=2, anchor="middle")
              for i, label in enumerate(labels)]
