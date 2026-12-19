@@ -1202,5 +1202,59 @@
       "code": []
     },
     "image_source": "svg"
+  },
+  {
+    "date": "2026-12-19",
+    "slot": "mid",
+    "pillar": "repos",
+    "headline": "LocalHarness: Coding Agent Harness Built for Local LLMs",
+    "urls": [
+      "https://github.com/ahwurm/localharness"
+    ],
+    "status": "published",
+    "message_id": 95,
+    "entry_id": "2026-12-19-1400-IST/50465558420/1/published",
+    "notes": [
+      "Reads GGUF tensor table to size context and keep MoE experts in RAM.",
+      "One permission gate guards every tool call; agents reading untrusted content get no write tools.",
+      "/task new runs fresh agents per step, with critics after each, to keep small models sharp."
+    ],
+    "try_it": "localharness start",
+    "card": {
+      "title": "LocalHarness: Agent Harness for Local LLMs",
+      "subtitle": "Self-hosted coding and research agent with no account and no telemetry.",
+      "points": [
+        {
+          "head": "Connects to your model",
+          "body": "Uses any OpenAI-compatible server, or starts one and sizes the context window for you.",
+          "icon": "hub"
+        },
+        {
+          "head": "Agents defined in YAML",
+          "body": "Tools, MCP servers and helper agents, each with a fresh context and limited tools.",
+          "icon": "description"
+        },
+        {
+          "head": "Gated and logged locally",
+          "body": "Permission gate fails closed; event stream and logs stay on disk. --private keeps none.",
+          "icon": "shield"
+        },
+        {
+          "head": "Plugins on or off",
+          "body": "Memory, phone app, Discord and image gen are plugins you switch on or off with one command.",
+          "icon": "extension"
+        }
+      ],
+      "code": [
+        "localharness start",
+        "localharness plugins list",
+        "localharness update"
+      ],
+      "highlight": [
+        "LocalHarness",
+        "Local"
+      ]
+    },
+    "image_source": "svg"
   }
 ]
