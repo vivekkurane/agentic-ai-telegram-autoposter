@@ -496,5 +496,20 @@
     "checkpoint": true,
     "send_started": "2026-12-19T14:09:43+05:30",
     "message_id": 95
+  },
+  {
+    "slot_id": "2026-12-19-1900-IST",
+    "date": "2026-12-19",
+    "slot": "pm",
+    "attempts": 1,
+    "pillar": "interview",
+    "status": "publishing",
+    "trigger": "external",
+    "run_id": "50493326357",
+    "started_at": "2026-12-19T19:05:08+05:30",
+    "updated_at": "2026-12-19T19:47:50+05:30",
+    "rev": 3,
+    "headline": "Interview prep: RAG scoring and agent governance",
+    "checkpoint": true
   }
 ]
