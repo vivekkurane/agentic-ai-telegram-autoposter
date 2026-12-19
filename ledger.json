@@ -462,5 +462,20 @@
     "checkpoint": true,
     "send_started": "2026-12-18T19:08:11+05:30",
     "message_id": 88
+  },
+  {
+    "slot_id": "2026-12-19-1000-IST",
+    "date": "2026-12-19",
+    "slot": "am",
+    "attempts": 1,
+    "pillar": "roundup",
+    "status": "publishing",
+    "trigger": "external",
+    "run_id": "50443636780",
+    "started_at": "2026-12-19T10:05:16+05:30",
+    "updated_at": "2026-12-19T10:44:39+05:30",
+    "rev": 3,
+    "headline": "TOP 5 AGENTIC AI DROPS THIS WEEK",
+    "checkpoint": true
   }
 ]
