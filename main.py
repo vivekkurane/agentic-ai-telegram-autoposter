@@ -26,6 +26,7 @@ from autopost.approval import Decision, review
 from autopost.cheatsheet import KINDS, CheatSheetDraft, draft_cheatsheet, week_lessons
 from autopost.card import card_to_dict
 from autopost.config import APPROVAL_IGNORED, DEFAULT_HISTORY_PATH, Config, ConfigError, approval_turned_off, load_config
+from autopost.design import design_step  # light: the Anthropic client and the engine load only when DESIGN_ENGINE is on
 from autopost.svgcard import with_svg_image
 from autopost.validate import CAPTION_MAX_CHARS, visible_length
 from autopost.drafter import Draft, DraftError, draft_post, with_image, with_notes_page
@@ -216,7 +217,7 @@ def entry_id(tracker: ledger.Tracker | None, status: str) -> str:
     return f"{record['slot_id']}/{record.get('run_id') or 'local'}/{record.get('attempts') or 0}/{status}"
 
 
-IMAGE_SOURCES = ("svg", "card", "album", "text")  # the optional history field image_source (P1.3-0)
+IMAGE_SOURCES = ("svg", "card", "album", "text", "design")  # the optional history field image_source (P1.3-0; "design": P1.3-1b-2a)
 
 
 def image_source_of(draft) -> str | None:
@@ -229,7 +230,8 @@ def image_source_of(draft) -> str | None:
         return None
     if not draft.image:
         return "text"
-    return "svg" if getattr(draft, "image_source", "card") == "svg" else "card"
+    source = getattr(draft, "image_source", "card")
+    return source if source in ("svg", "design") else "card"
 
 
 def _record(
@@ -264,6 +266,9 @@ def _record(
     source = image_source_of(draft)
     if source:
         entry["image_source"] = source  # optional; read with entry.get("image_source"), absent on older entries
+    design = getattr(draft, "design_meta", None)
+    if design and getattr(draft, "image_source", "") == "design":
+        entry["design"] = design_step.sanitize_meta(design)  # optional; feeds the Director's `recent` designs later
     if pillar.is_poll:
         entry["kind"] = draft.kind  # survey or quiz: the next poll takes the other one
     if getattr(draft, "affiliate", ""):
@@ -436,6 +441,9 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
     seen = history_mod.seen_urls(history)
 
     client = anthropic.Anthropic(api_key=config.anthropic_api_key)
+    # P1.3-1b-2a: None unless DESIGN_ENGINE is on AND this is a dry run, so a normal run does exactly what it did before.
+    design = design_step.DesignStep.from_env(client, dry_run=dry_run)
+    rejected_designs: list[dict] = []  # design metadata of drafts the admin rejected (regenerate fills it)
 
     recap_ctx = _practice_context(history, tracker, now) if (pillar.is_album or pillar.is_poll) else None
     pillar = _resolve_pillar(pillar, history, now, recap_ctx)
@@ -462,6 +470,9 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
                 material=lesson_ctx.material, seen=seen, previous=lesson_ctx.previous,
                 project_so_far=lesson_ctx.project_notes,
             )
+            if design is not None:  # the design engine goes first; the SVG and standard cards below skip a drawn draft
+                draft = design.apply(draft, pillar, config.channel_handle, recent=design_step.recent_designs(history),
+                                     rejected=rejected_designs)
             if not _is_off(os.getenv("SVG_CARDS")):
                 draft = with_svg_image(draft, pillar, config.channel_handle, client, config.model)
             return with_image(draft, pillar, config.channel_handle)
@@ -503,6 +514,9 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
             if not dry_run:  # a dry run publishes nothing, and a Telegraph page is public
                 draft = with_notes_page(draft, config.channel_handle)
             draft = with_affiliate(draft, affiliates, pillar, history + extra_history, now)
+            if design is not None:  # the design engine goes first; the SVG and standard cards below skip a drawn draft
+                draft = design.apply(draft, pillar, config.channel_handle, recent=design_step.recent_designs(history),
+                                     rejected=rejected_designs)
             if not _is_off(os.getenv("SVG_CARDS")):  # Claude designs the card; any failure falls back to the standard one
                 draft = with_svg_image(draft, pillar, config.channel_handle, client, config.model)
             return with_image(draft, pillar, config.channel_handle)
@@ -538,6 +552,9 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
         if notes_page:
             print(f"Notes page ready ({notes_page.words} words, {len(notes_page.sections)} sections): {notes_page.title}")
             print("(Not published in a dry run; a real run adds the 'Read the full notes' link.)")
+        if design is not None:
+            for line in design.report_lines():
+                print(line)
         for note in _draft_notes(draft, avoidance):
             print(note)
         return 0
@@ -546,6 +563,8 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
     try:
         # Every post needs the admin's approval (REQUIRE_APPROVAL is ignored): no draft reaches the channel without it.
         def regenerate(rejected: list) -> Draft | PollDraft:
+            if design is not None:
+                rejected_designs[:] = design_step.rejected_designs(rejected)
             new = make_draft([{"headline": d.headline, "urls": d.urls, "pillar": pillar.key} for d in rejected])
             _send_lesson_page_preview(tg, config, new)
             _send_draft_notes(tg, config, new, avoidance)

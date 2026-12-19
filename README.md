@@ -324,14 +324,18 @@ python -m autopost.design --preview          # dark palettes; add --light for al
 This writes `preview/p13-1a/` (ignored by git): every stored card designed in order by the rule-based picker
 (`feed.png`), one contact sheet per palette with every layout (`matrix_<palette>.png`) and `summary.json`.
 
-### Creative Director (P1.3-1b-1, offline)
+### Creative Director (P1.3-1b-1 offline; P1.3-1b-2a client behind a flag)
 
 `autopost/design/director.py` turns one injected "Director" reply into a checked DesignSpec: the reply is a small JSON
 `DirectorChoice` (layout, palette, mood, type scale, emphasis) from fixed lists (`mood` records the intended direction and limits the
 background; it does not change the drawing yet), Python validates it, applies the variety
 rules (no repeated archetype or palette, no archetype three times in six, no rejected design repeated) and expands it; the
-engine still draws and QA-checks it. Any problem, including an oversized reply or input, falls back to the rule-based design. It makes no API call, has no flag and is
-not used by the pipeline; the tests use fake clients. Details: [docs/design-director.md](docs/design-director.md).
+engine still draws and QA-checks it. Any problem, including an oversized reply or input, falls back to the rule-based design.
+P1.3-1b-2a adds the Anthropic-backed client (`anthropic_client.py`: structured output, no retries, typed errors), a conservative budget
+(`budget.py`: a verified price allowlist; hard ceilings of 1 call per draft, 4 per run, 2,000 output tokens, $0.15 per run and a 30 s overall deadline) and a pipeline step
+(`design_step.py`). It is **off by default**: `DESIGN_ENGINE` must be `1`, `true`, `yes` or `on`, and it only runs in a dry run;
+the workflow passes no flag. No live API call has been made; the tests use fake clients. Turning it on anywhere needs separate
+approval. Details: [docs/design-director.md](docs/design-director.md).
 
 ## Stronger sources
 

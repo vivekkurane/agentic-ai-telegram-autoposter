@@ -1,7 +1,7 @@
 """The Telegram adapter: an approved card in, a checked 1080x1350 PNG out (or None with a reason). Never raises.
 
-Not called by the pipeline in P1.3-1a. In P1.3-1b main.py will call it behind DESIGN_ENGINE (default off), before
-the Claude SVG card; when it returns None the existing chain (SVG card -> Pillow card -> text-only) runs unchanged.
+Called only by design_step.DesignStep (P1.3-1b-2a), which main.py uses behind DESIGN_ENGINE (default off, dry runs only)
+before the Claude SVG card; when it returns None the existing chain (SVG card -> Pillow card -> text-only) runs unchanged.
 """
 from __future__ import annotations
 

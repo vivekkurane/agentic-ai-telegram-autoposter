@@ -1,4 +1,4 @@
-# The offline Creative Director (P1.3-1b-1)
+# The Creative Director (P1.3-1b-1 offline Director; P1.3-1b-2a Anthropic client, budget and flag)
 
 `autopost/design/director.py`. **Offline only.** Nothing in the pipeline calls it, there is no feature flag, and it
 makes no network call: the code that talks to a model is injected, and every test uses a fake.
@@ -136,10 +136,156 @@ and sets `reason_code` and `reason` on the result:
 
 ## Model boundary
 
-`DirectorConfig.model` is `None` by default and is only passed through in `DirectorRequest`; no model name, price or SDK is
-referenced in this module and it imports no HTTP or API library (a test checks both). **The model choice (Sonnet 5.5 is the
-leading candidate) is pending verification of the official API availability and pricing, and belongs to P1.3-1b-2.** The
-client returns the choice as JSON text or a dict. No SDK retries should be enabled when that client is written.
+`director.py` itself still names no model, price or SDK and imports no HTTP or API library (a test checks it):
+`DirectorConfig.model` is passed through in `DirectorRequest`, and a client returns the choice as JSON text or a dict. The
+Anthropic-backed client, its price list and its budget live in separate modules (next section).
+
+## The Anthropic client, budget and feature flag (P1.3-1b-2a)
+
+**This phase made no live API call: every test uses a fake SDK object, and production is unchanged because the flag is OFF.
+Switching the Director on in any run, the workflow inputs and the Stage D live evaluation are separate approvals.**
+
+### Files
+
+| File | Role |
+|---|---|
+| `autopost/design/anthropic_client.py` | `AnthropicDirectorClient.decide(request)`: one budgeted structured-output request, typed errors, no retries, no logging of prompts or replies. Imported only when the Director runs. |
+| `autopost/design/budget.py` | The price allowlist, the conservative input estimate, `BudgetManager` (reserve before, settle after), limits and their environment parsing. Stdlib only. |
+| `autopost/design/design_step.py` | The flag, the settings, `DesignStep.apply(draft, ...)` for the pipeline, `design_meta` sanitising. Loads nothing heavy until the flag is on. |
+
+### The flag
+
+`DESIGN_ENGINE` is OFF unless it is exactly `1`, `true`, `yes` or `on` (any letter case, surrounding spaces ignored). Unset,
+blank, `0`, `false`, `no`, `off` and every other value (`maybe`, `2`, `enabled`, ...) mean OFF. (`main._is_off`, whose default is
+ON, is not used.) Even when it is on, the Director only runs in a **dry run**: in a live run the flag is ignored and
+"DESIGN_ENGINE is ignored: the Creative Director only runs in a dry run until it is separately approved" is logged. The
+workflow passes no `DESIGN_ENGINE`, so nothing can turn it on in a scheduled or manual run. When it is OFF `main.py` constructs
+no client and no budget, calls nothing, and does not import the Anthropic client, the budget or the engine: the existing SVG,
+standard-card and text chain is exactly what it was.
+
+### Settings (environment, all optional; blank means the default; anything invalid disables the Director for the run)
+
+The approved limits are **hard ceilings**: each default below is also the maximum. A variable may lower a limit; a value above
+its ceiling (or zero, negative, non-numeric, in exponent form, or otherwise malformed) is rejected, the Director is unavailable
+for that run (reason `client_bad_config`) and the rule-based design is used. A rejected value never becomes a different, larger
+one.
+
+| Variable | Default (= ceiling) | Allowed |
+|---|---|---|
+| `DESIGN_ENGINE` | OFF | see above |
+| `DESIGN_DIRECTOR_MODEL` | `claude-sonnet-5-5` | only models in the price allowlist |
+| `DESIGN_DIRECTOR_EFFORT` | `low` | `low`, `medium`, `high` |
+| `DESIGN_DIRECTOR_MAX_CALLS_PER_DRAFT` | 1 | 1 |
+| `DESIGN_DIRECTOR_MAX_CALLS_PER_RUN` | 4 | 1 to 4 |
+| `DESIGN_DIRECTOR_MAX_OUTPUT_TOKENS` | 2000 | 1 to 2000 |
+| `DESIGN_DIRECTOR_MAX_INPUT_TOKENS` | 8000 | 1 to 8000 (an upper bound, see below) |
+| `DESIGN_DIRECTOR_MAX_RUN_SPEND_USD` | 0.15 | above 0 and at most 0.15, plain decimal |
+| `DESIGN_DIRECTOR_TIMEOUT_SECONDS` | 30 | 1 to 30 |
+
+SDK retries are always 0 (not configurable), the connect timeout is 5 s (fixed), light palettes stay disabled, and the request sets
+`output_config={"effort": ..., "format": {"type": "json_schema", "schema": <director_schema>}}`. Invalid values (negative, zero,
+non-numeric, above a ceiling, unknown model) never fall back to a larger budget: the Director is unavailable for that run and
+the rule-based design is used (reason code `client_bad_config` or `client_unknown_model`).
+
+### Prices (allowlist)
+
+| Model | Input / million tokens | Output / million tokens |
+|---|---|---|
+| `claude-sonnet-5-5` | $2 | $10 |
+
+Source: Anthropic pricing page (platform.claude.com/docs/en/about-claude/pricing) and models overview, verified 2026-12-18. A model
+that is not listed is refused (`unknown_model`); no default price is ever assumed. Add a model only after verifying its price and
+recording the source and date in `budget.py`.
+
+### Budget method
+
+Before every request `BudgetManager.reserve(...)`:
+
+1. refuses when the budget is locked, the model has no listed price, `max_tokens` is above the output limit, the draft or run
+   call limit is reached;
+2. bounds the **whole request**: the system prompt, the user prompt and the JSON schema, each as UTF-8 bytes counted as one token
+   per byte, plus a fixed allowance of 1,500 tokens for the request framing and the instruction the API adds for structured
+   outputs. Limits of this method: real tokenizers produce far fewer tokens than bytes, so it overstates the cost on purpose;
+   "never more tokens than bytes" is an assumption about byte-level tokenizers that the API does not promise; the allowance is
+   an estimate, not a measurement. The real count only exists in the response's `usage`;
+3. refuses when the bound is above the input limit;
+4. reserves `bound x input price + max_tokens x output price` and refuses when `spent + reserved + reservation` exceeds the run
+   limit. All arithmetic is `decimal.Decimal`.
+
+The largest real Director request in the samples (six recent and six rejected designs) bounds at under 8,000 tokens, which with
+2,000 output tokens is at most about $0.036; four such calls are about $0.144, inside the $0.15 default.
+
+After the response the reservation is replaced by the cost of the reported usage (cache tokens, if reported, are billed as input at the
+full input price). **Missing or malformed usage is charged at the whole reservation and locks the budget**, so the current reply
+may still be used but no further call is made (`missing_usage`). A call that failed after being sent (timeout, HTTP error) is also
+charged its whole reservation, because whether it was billed cannot be known. A call that cost more than its reservation is charged
+what it cost and locks the run. The $0.15 run cap is not the Stage D evaluation cap; Stage D is not part of this phase.
+
+### Failure codes and fallback
+
+Every failure becomes the rule-based design (`direct()` records `reason_code` = `client_<code>`), the card is still drawn by the
+design engine, and the post continues. If the engine itself cannot draw, the draft passes on unchanged and the existing SVG, then
+standard card, then text chain runs. Nothing retries.
+
+| Code | Meaning | Stops further calls this run |
+|---|---|---|
+| `timeout` | per-phase SDK timeout, HTTP 408 or 504, or the overall deadline passing | no (the overall deadline also locks: `request_in_flight`) |
+| `request_in_flight` | an earlier request passed its deadline and may still be running; refused locally | yes |
+| `network` | connection failure | no |
+| `overloaded` | HTTP 529 | no |
+| `api_error` | other HTTP 5xx | no |
+| `rate_limited` | HTTP 429 (including a spend limit) | yes |
+| `authentication`, `permission`, `billing` | HTTP 401, 403, 402 | yes |
+| `invalid_request` | HTTP 400, 404, 409, 413, 422 | yes |
+| `refusal`, `truncated` | `stop_reason` refusal / `max_tokens` | no |
+| `malformed_response` | no single text block, not a JSON object, unexpected `stop_reason` or shape | no |
+| `missing_usage` | usage absent or malformed (current reply still used) | yes |
+| `unknown` | anything else | no |
+| `unknown_model`, `output_limit`, `input_too_large`, `call_limit_draft`, `call_limit_run`, `spend_limit`, `bad_config` | refused by the budget before any request | per the budget |
+
+Exceptions are mapped by class and HTTP status only; their messages are never copied. The reply is then checked by the usual
+Director validation (size, schema, catalogue, combination, topic fit, variety, measured layout). Enum fields are brought to the exact
+catalogue spelling when a reply differs only by letter case or edge spaces and exactly one value matches (structured outputs do not
+guarantee capitalisation); everything else is left for the validator to reject.
+
+### Timeouts: connect, read/write, and the overall deadline
+
+Three different things, enforced in different places (the installed SDK is 2.18.0 on `httpx2`; httpx has no total-duration
+timeout and the SDK exposes none):
+
+| Setting | Value | Enforced by | Means |
+|---|---|---|---|
+| connect timeout | 5 s | SDK transport (`anthropic.Timeout(connect=5)`) | opening the connection |
+| read / write / pool timeout | the configured limit (default and maximum 30 s) each | SDK transport | the longest wait for any one network operation (a read is the wait for the next bytes). It is **not** a total: a server that keeps sending data slowly can outlast it |
+| **overall deadline** | the configured limit (default and maximum 30 s) | `AnthropicDirectorClient` (`_run_with_deadline`) | the longest `decide()` waits for the whole request |
+
+The request runs on a named daemon thread; `decide()` waits for it at most the deadline. If it is still running then,
+`decide()` raises `timeout`, charges the whole reservation, and locks the budget with `request_in_flight`. Guarantees and limits,
+stated exactly:
+
+* `decide()` returns within the deadline plus thread scheduling time, however the transport behaves. This is enforced and tested.
+* The in-flight HTTP request **cannot be cancelled** from Python. It is abandoned: it ends by itself when its own per-phase
+  timeouts expire (or when the server answers), its result is discarded (never parsed, used or charged again), and the daemon
+  thread cannot keep the process alive at exit. Anthropic may still bill for it; that is why the whole reservation is charged.
+* Nothing is repeated: `max_retries=0`, no retry loop exists, and the lock refuses every later Director call in the run, so no
+  second request is sent while the first may still be running.
+* So "a hard 30 s wall-clock cap on the HTTP request itself" is **not** claimed; "a hard 30 s cap on how long the pipeline waits,
+  with no retry or duplicate" is.
+
+### Logging and metadata
+
+One line per call: `DESIGN_DIRECTOR model=... outcome=... in=... out=... cost_usd=... latency_ms=... request_id=... calls=n/4
+spend_usd=x/0.150000`. No prompt, reply, concept, key or exception text is logged. `Draft` and `LessonDraft` gain an optional
+`design_meta` (sanitised: fixed keys, plain values, capped text, no `<` or `>`), shown only in the admin preview note and stored
+only as an optional `design` field on a history entry whose `image_source` is `design`. It is never put in a caption, old history
+entries are untouched, and a dry run writes no history. Regeneration passes the rejected drafts' `design_meta` back as `rejected`.
+
+### Pipeline
+
+`main.py` builds `DesignStep.from_env(client, dry_run=dry_run)` once per run (None when off) and calls `design.apply(draft, ...)`
+immediately before `with_svg_image` in the lesson and regular paths. A draft that already has a picture is left alone, so the
+SVG and standard cards skip themselves after a design card. The Director never changes the post's words: the draft's text, card,
+try-it and caption are carried over untouched; only `image`, `image_source`, `image_note` and `design_meta` change.
 
 ## Preview and results
 
@@ -149,7 +295,7 @@ client returns the choice as JSON text or a dict. No SDK retries should be enabl
 
 ## Deferred
 
-* **P1.3-1b-2:** the real client (structured outputs, timeouts, no automatic retries, a per-run call budget), the
-  `DESIGN_ENGINE` flag (strictly off by default, dry-run only at first) and the call in `main.py` before the SVG card, with the
-  usual fallback chain intact; recording `design_meta` and the Director's rationale in history; light palettes.
-* **P1.3-1b-3:** dry-run evidence on the runner, cost and latency measurements, and the decision on turning it on.
+* **P1.3-1b-2b / 2c (not approved):** workflow input and runner dry run; the first live API evaluation under its own spend cap
+  (Stage D); light palettes.
+* **P1.3-1b-3:** evidence, cost and latency measurements, and the decision on turning it on. Production activation
+  (a live run using the Director) needs its own approval.

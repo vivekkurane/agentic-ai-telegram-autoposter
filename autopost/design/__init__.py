@@ -5,8 +5,9 @@ post's words: every piece of text is a reference (text_ref) into the approved ca
 the text with the same font files resvg draws with, builds a Scene of positioned shapes (scene.py), checks it (qa.py),
 writes plain SVG (svgout.py) and renders it with resvg (raster.py).
 
-Nothing in the pipeline uses this package yet: P1.3-1a is offline only (see `python -m autopost.design --preview`).
-The rule-based picker (fallback.py) chooses a spec without Claude. The offline Creative Director (director.py,
-P1.3-1b-1) validates a structured design decision from an injected client and falls back to that picker; wiring a real
-client in behind a DESIGN_ENGINE flag that defaults to off is P1.3-1b-2.
+The pipeline reaches this package only through design_step.py, behind DESIGN_ENGINE (strictly off by default, and only in
+a dry run; P1.3-1b-2a). The rule-based picker (fallback.py) chooses a spec without Claude. The Creative Director
+(director.py, P1.3-1b-1) validates a structured design decision from an injected client and falls back to that picker;
+anthropic_client.py is the Anthropic-backed client and budget.py its price list and spend limits (no live call has been made).
+See `python -m autopost.design --preview` for the offline preview.
 """

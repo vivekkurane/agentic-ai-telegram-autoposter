@@ -237,10 +237,16 @@ class GoldenAndSpeedTests(unittest.TestCase):
 
 class NotWiredYetTests(unittest.TestCase):
     def test_pipeline_does_not_import_the_design_engine(self):
+        # P1.3-1b-2a: main.py imports exactly one light module, design_step (it loads the engine only behind the flag).
         for name in ("main.py", os.path.join("autopost", "drafter.py"), os.path.join("autopost", "svgcard.py"),
                      os.path.join("autopost", "card.py"), os.path.join("autopost", "config.py")):
             with open(os.path.join(ROOT, name), encoding="utf-8") as fh:
-                self.assertIsNone(re.search(r"autopost\.design|from \.design|import design", fh.read()), name)
+                text = fh.read()
+            if name == "main.py":
+                allowed = "from autopost.design import design_step"
+                self.assertEqual(text.count(allowed), 1)
+                text = text.replace(allowed, "")
+            self.assertIsNone(re.search(r"autopost\.design|from \.design|import design", text), name)
 
     def test_no_design_flag_yet(self):
         with open(os.path.join(ROOT, "autopost", "config.py"), encoding="utf-8") as fh:

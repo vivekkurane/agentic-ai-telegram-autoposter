@@ -11,7 +11,8 @@ Three responsibilities stay apart:
 Whatever goes wrong (no client, an exception, empty or malformed output, an unsupported or inconsistent choice, a
 layout that cannot be drawn) the result is the rule-based design from fallback.py and the reason is recorded. One
 request per post, no retries, no correction loop. This module makes no network call and imports no API client: the
-caller supplies the client, and P1.3-1b-2 is where a real one is written.
+caller supplies the client. The Anthropic-backed client, the budget and the flagged pipeline step are anthropic_client.py,
+budget.py and design_step.py (P1.3-1b-2a); this module still imports no API library.
 """
 from __future__ import annotations
 
@@ -92,6 +93,17 @@ change the post's words: the card text is fixed and drawn by code. Choose from t
 archetypes whose "fit" is "strong", and avoid the repeats listed in the variety rules. Keep concept and rationale short."""
 
 
+class DirectorClientError(Exception):
+    """A failure inside a Director client with a machine-readable `code` (for example "timeout" or "refusal").
+    `direct()` records it as the reason code "client_<code>"; any other client exception stays "client_error"."""
+    code = "unknown"
+
+    def __init__(self, code: str | None = None, message: str = ""):
+        if code:
+            self.code = code
+        super().__init__(message or self.code)
+
+
 class DirectorError(ValueError):
     """The Director's output cannot be used. `code` says why; `issues` lists the details."""
 
@@ -115,7 +127,10 @@ class DesignRecord:
     @classmethod
     def from_meta(cls, meta: object) -> "DesignRecord | None":
         """A record from a design_meta dict, or None when it is unusable: not a dict, no archetype, or any value that
-        is not a short string or number (a scale such as 0.92 is a number in design_meta)."""
+        is not a short string or number (a scale such as 0.92 is a number in design_meta). A record passes through, so
+        direct() can hand the records it already made on to build_input without losing them."""
+        if isinstance(meta, cls):
+            return meta
         if not isinstance(meta, dict) or not isinstance(meta.get("archetype"), str) or not meta["archetype"]:
             return None
         values = []
@@ -226,7 +241,7 @@ class DirectorRequest:
 
 class DirectorClient(Protocol):
     """Anything with `decide(request)` that returns the DirectorChoice as a JSON string or a dict. A fake in tests;
-    the Anthropic-backed one is P1.3-1b-2's work."""
+    the Anthropic-backed one is anthropic_client.AnthropicDirectorClient (P1.3-1b-2a)."""
 
     def decide(self, request: DirectorRequest) -> object: ...
 
@@ -638,6 +653,9 @@ def direct(content: Content, client: DirectorClient | None, *, recent: Iterable[
     try:
         request = build_request(build_input(content, recent=recent_r, rejected=rejected_r, config=config), config)
         raw = client.decide(request)
+    except DirectorClientError as exc:  # a typed failure from a real client: its code says what happened
+        return _rules_result(content, recent_r, rejected_r, config, f"client_{exc.code}"[:40],
+                             f"{type(exc).__name__}: {str(exc)[:160]}", request)
     except Exception as exc:  # a failed call is a fallback, never a stopped post
         return _rules_result(content, recent_r, rejected_r, config, "client_error",
                              f"{type(exc).__name__}: {str(exc)[:160]}", request)

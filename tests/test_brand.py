@@ -227,7 +227,7 @@ class ImageSourceHistoryTests(unittest.TestCase):
         self.assertNotIn("image_source", self.record("poll", PollDraft("q?", ("a", "b"))))
 
     def test_the_values_are_the_documented_ones(self):
-        self.assertEqual(main.IMAGE_SOURCES, ("svg", "card", "album", "text"))
+        self.assertEqual(main.IMAGE_SOURCES, ("svg", "card", "album", "text", "design"))  # "design": P1.3-1b-2a, dry runs only
 
     def test_old_entries_without_the_field_still_load_merge_and_save(self):
         old = [{"date": "2026-12-09", "slot": "am", "pillar": "repos", "headline": "Old post", "urls": ["https://x.y"],

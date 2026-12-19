@@ -97,6 +97,7 @@ class LessonDraft:
     image: bytes | None = None
     image_source: str = "card"
     image_note: str = ""
+    design_meta: dict | None = None       # sanitised design-engine metadata (admin and history only, never the caption)
     affiliate: str = ""
     stub_page: Callable | None = field(default=None, repr=False, compare=False)  # set after the page is made
 

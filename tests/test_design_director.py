@@ -543,6 +543,27 @@ class ClientBoundaryTests(unittest.TestCase):
             self.assertEqual(client.calls, 1)
 
 
+class HistoryReachesTheRequestTests(unittest.TestCase):
+    """P1.3-1b-2a correction: direct() turned `recent` and `rejected` into records and then build_input() threw them away
+    (a record is not a dict), so the Director's request always listed no earlier or rejected designs."""
+
+    def test_recent_and_rejected_designs_are_in_the_request(self):
+        client = Scripted(choice_dict())
+        recent = [{"archetype": "typographic", "variant": "hero", "palette": "midnight", "background": "glow", "scale": 1}]
+        rejected = [{"archetype": "steps", "variant": "list", "palette": "graphite"}]
+        D.direct(content_of(0), client, recent=recent, rejected=rejected)
+        payload = client.requests[0].payload
+        self.assertEqual([r["archetype"] for r in payload["recent_designs"]], ["typographic"])
+        self.assertEqual(payload["recent_designs"][0]["palette"], "midnight")
+        self.assertEqual([(r["archetype"], r["variant"], r["palette"]) for r in payload["rejected_designs"]],
+                         [("steps", "list", "graphite")])
+
+    def test_a_record_passes_through_records_unchanged(self):
+        record = D.DesignRecord("steps", "list", "graphite")
+        self.assertIs(D.DesignRecord.from_meta(record), record)
+        self.assertEqual(D.records([record, {"archetype": "workflow"}, None]), [record, D.DesignRecord("workflow")])
+
+
 class OfflineAndCopyTests(unittest.TestCase):
     def test_the_module_imports_nothing_that_can_reach_the_network(self):
         tree = ast.parse(read("autopost", "design", "director.py"))
@@ -566,12 +587,12 @@ class OfflineAndCopyTests(unittest.TestCase):
                 self.assertTrue(D.direct(content_of(0), Scripted(reply)).design)
             self.assertTrue(D.direct(content_of(0), None).design)
 
-    def test_the_pipeline_does_not_use_the_director(self):
-        for name in ("main.py",):
-            path = os.path.join(ROOT, name)
-            if os.path.exists(path):
-                text = read(name)
-                self.assertNotIn("director", text.lower().replace("directory", ""))
+    def test_the_pipeline_reaches_the_director_only_through_the_flagged_design_step(self):
+        # P1.3-1b-2a: main.py may use the Director only via autopost.design.design_step (strict-OFF flag, dry runs only);
+        # it never imports the Director, the Anthropic client or the budget directly.
+        text = read("main.py")
+        self.assertIn("design_step", text)
+        self.assertNotRegex(text, r"design\.director|design import director|anthropic_client|design\.budget|design import budget")
         for name in os.listdir(os.path.join(ROOT, "autopost")):
             if name.endswith(".py"):
                 text = read("autopost", name)

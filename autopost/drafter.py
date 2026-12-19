@@ -55,8 +55,9 @@ class Draft:
     notes_page: NotesPage | None = None  # research posts: the long-form notes, published as a Telegraph page
     notes_url: str = ""  # where that page ended up
     affiliate: str = ""  # name of the affiliate link added to the caption, if any
-    image_source: str = "card"  # "svg" when Claude designed the card, else the standard code-drawn card
+    image_source: str = "card"  # "svg" (Claude-designed card), "design" (design engine, dry runs only for now), else "card"
     image_note: str = ""  # why the standard card was used instead of the SVG one (shown in the approval preview)
+    design_meta: dict | None = None  # sanitised design-engine metadata (admin and history only, never the caption)
 
     def send(self, tg, chat_id: str, reply_markup: dict | None = None) -> int:
         """Send this draft to a chat (the admin for a preview, or the channel). Returns the message id."""
