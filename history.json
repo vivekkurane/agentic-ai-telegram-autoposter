@@ -1256,5 +1256,16 @@
       ]
     },
     "image_source": "svg"
+  },
+  {
+    "date": "2026-12-19",
+    "slot": "pm",
+    "pillar": "interview",
+    "headline": "Interview prep: RAG scoring and agent governance",
+    "urls": [],
+    "status": "published",
+    "message_id": 96,
+    "entry_id": "2026-12-19-1900-IST/50493326357/1/published",
+    "image_source": "album"
   }
 ]
