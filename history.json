@@ -1151,5 +1151,56 @@
     "message_id": 88,
     "entry_id": "2026-12-18-1900-IST/50305460315/1/published",
     "image_source": "album"
+  },
+  {
+    "date": "2026-12-19",
+    "slot": "am",
+    "pillar": "roundup",
+    "headline": "TOP 5 AGENTIC AI DROPS THIS WEEK",
+    "urls": [
+      "https://github.com/future-agi/omega",
+      "https://aws.amazon.com/blogs/machine-learning/category/post-types/announcements",
+      "https://workspace.google.com/blog/product-announcements/google-antigravity-and-new-ai-discovery-hub-come-to-google-workspace",
+      "https://www.youtube.com/watch?v=z3h_FJiWtXc",
+      "https://www.cognizant.com/us/en/ai-lab/blog/multi-agent-ai-frameworks-comparison"
+    ],
+    "status": "published",
+    "message_id": 94,
+    "entry_id": "2026-12-19-1000-IST/50443636780/1/published",
+    "notes": [
+      "Omega agent framework: Apache-2.0 framework for long-running agent teams that persist across crashes and self-improve.",
+      "Managed Agents on Bedrock: Anthropic's agent loop runs as an AWS service. Tools run in your own environment. Preview.",
+      "Antigravity for Workspace: Teams can buy the Antigravity coding agent on work accounts, with admin controls and prepaid credits.",
+      "DeepSeek V4.1 Flash: Parallel tool calls and MIT-licensed weights, as reported in a December news roundup.",
+      "Multi-agent framework guide: Cognizant compares nine frameworks on best use, learning curve, orchestration and observability."
+    ],
+    "card": {
+      "title": "TOP 5 AGENTIC AI DROPS THIS WEEK",
+      "subtitle": "Agent frameworks, managed agent loops and open weights. Save this for your weekend build list.",
+      "points": [
+        {
+          "head": "Omega agent framework",
+          "body": "Apache-2.0 framework for long-running agent teams that persist across crashes and self-improve."
+        },
+        {
+          "head": "Managed Agents on Bedrock",
+          "body": "Anthropic's agent loop runs as an AWS service. Tools run in your own environment. Preview."
+        },
+        {
+          "head": "Antigravity for Workspace",
+          "body": "Teams can buy the Antigravity coding agent on work accounts, with admin controls and prepaid c…"
+        },
+        {
+          "head": "DeepSeek V4.1 Flash",
+          "body": "Parallel tool calls and MIT-licensed weights, as reported in a December news roundup."
+        },
+        {
+          "head": "Multi-agent framework guide",
+          "body": "Cognizant compares nine frameworks on best use, learning curve, orchestration and observabilit…"
+        }
+      ],
+      "code": []
+    },
+    "image_source": "svg"
   }
 ]
