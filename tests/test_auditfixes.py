@@ -429,10 +429,14 @@ class ScanNeverRaisesL2(unittest.TestCase):
         deep: list = []
         for _ in range(3000):
             deep = [deep]
-        for item in ({1, 2}, b"x", object(), deep):
+        # The deep list stops at a different point depending on the interpreter: where json can encode 3000 levels (3.12 on
+        # Linux, whose C recursion limit is 10000) the scanner's own 64-level cap fires first; where it cannot (3.11, and
+        # 3.12 on Windows), encoding the cache key fails. Both are "incomplete", never evidence-free and never an exception.
+        for item, stops in (({1, 2}, ("unexpected failure",)), (b"x", ("unexpected failure",)),
+                            (object(), ("unexpected failure",)), (deep, ("unexpected failure", "DEPTH_MAX"))):
             with self.subTest(kind=type(item).__name__):
                 f = evidence.scan(item)  # raised TypeError / RecursionError before the fix
-                self.assertTrue(f.incomplete.startswith("unexpected failure"), f.incomplete)
+                self.assertTrue(f.incomplete.startswith(stops), f.incomplete)
                 self.assertTrue(f.evidence_bearing)
 
     def test_non_json_values_inside_an_item_are_incomplete(self):
