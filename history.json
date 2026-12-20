@@ -1278,5 +1278,62 @@
     "message_id": 101,
     "entry_id": "2026-12-20-1000-IST/50581089783/1/published",
     "image_source": "album"
+  },
+  {
+    "date": "2026-12-20",
+    "slot": "mid",
+    "pillar": "research",
+    "headline": "Treat LLM Reasoning as a Cost in Agent Planning",
+    "urls": [
+      "https://arxiv.org/html/2612.20708"
+    ],
+    "status": "published",
+    "message_id": 107,
+    "entry_id": "2026-12-20-1400-IST/50602149906/1/published",
+    "notes": [
+      "Symbolic planner at the root; the LLM interprets surprises instead of choosing every action.",
+      "Post-episode model revision amortizes reasoning across repeated tasks; online replanning helps the current episode.",
+      "Known numeric quantities often need only statistical adaptation, with no LLM call at all."
+    ],
+    "try_it": "Log which agent steps matched expected outcomes; flag only mismatches for an LLM call and save its fix as a reusable rule.",
+    "card": {
+      "title": "Treating Reasoning as a Cost in Agent Planning",
+      "subtitle": "Call the LLM only on surprises, then fold the fix into the model",
+      "points": [
+        {
+          "head": "Planner at the root",
+          "body": "A symbolic planner runs the plan with no LLM calls while observations match predictions.",
+          "icon": "account_tree"
+        },
+        {
+          "head": "Surprise triggers a check",
+          "body": "A mismatch with the model's prediction decides if semantic interpretation is needed.",
+          "icon": "bug_report"
+        },
+        {
+          "head": "LLM interprets, not acts",
+          "body": "It explains the deviation and proposes model revisions rather than picking actions.",
+          "icon": "psychology"
+        },
+        {
+          "head": "Closure retains the fix",
+          "body": "A recurring surprise is folded into the model, with a statistical gate against flukes.",
+          "icon": "verified_user"
+        }
+      ],
+      "code": [],
+      "flow": [
+        "Plan",
+        "Execute",
+        "Detect surprise",
+        "Interpret",
+        "Close"
+      ],
+      "highlight": [
+        "Reasoning",
+        "Cost"
+      ]
+    },
+    "image_source": "svg"
   }
 ]

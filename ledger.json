@@ -537,13 +537,15 @@
     "slot": "mid",
     "attempts": 1,
     "pillar": "research",
-    "status": "publishing",
+    "status": "published",
     "trigger": "external",
     "run_id": "50602149906",
     "started_at": "2026-12-20T14:03:50+05:30",
-    "updated_at": "2026-12-20T14:04:43+05:30",
-    "rev": 3,
+    "updated_at": "2026-12-20T14:04:46+05:30",
+    "rev": 5,
     "headline": "Treat LLM Reasoning as a Cost in Agent Planning",
-    "checkpoint": true
+    "checkpoint": true,
+    "send_started": "2026-12-20T14:04:45+05:30",
+    "message_id": 107
   }
 ]
