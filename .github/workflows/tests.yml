@@ -1,0 +1,38 @@
+name: Tests
+
+# Test-only. Runs the unit tests on Python 3.12 (the project's only supported version) for every branch except main,
+# and on request. It has no secrets, no schedule and no publishing: it cannot post, call the Telegram or Anthropic
+# APIs, or touch the scheduler or the Worker. Main is covered by the Autopost workflow, which runs the same tests
+# before every publish. Only the Autopost workflow may publish.
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Its own group, never "autopost": a test run must not queue behind or ahead of a publishing run.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run tests
+        run: python -m unittest discover -v
