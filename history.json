@@ -1267,5 +1267,16 @@
     "message_id": 96,
     "entry_id": "2026-12-19-1900-IST/50493326357/1/published",
     "image_source": "album"
+  },
+  {
+    "date": "2026-12-20",
+    "slot": "am",
+    "pillar": "cheatsheet",
+    "headline": "Cheat sheet: RAG quality, secure retrieval, agent tools",
+    "urls": [],
+    "status": "published",
+    "message_id": 101,
+    "entry_id": "2026-12-20-1000-IST/50581089783/1/published",
+    "image_source": "album"
   }
 ]
