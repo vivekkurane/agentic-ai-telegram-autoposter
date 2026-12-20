@@ -376,7 +376,7 @@ and a typed terminal command, and a "send this / follow" ending.
   middle so the profile grid's crop does not cut them. Pick it as the cover when you post.
 - The MP4 is saved in `reels/` (git-ignored), sent to the admin chat with the cover, and the Instagram caption follows as a
   tap-to-copy message. You post it on Instagram by hand and add trending audio there if you like.
-- Needs `ffmpeg` on the PATH (and `edge-tts`, `resvg-py`, from `requirements.txt`). Rendering takes a few minutes
+- Needs Python 3.12 and `ffmpeg` on the PATH (and `edge-tts`, `resvg-py`, from `requirements.txt`). Rendering takes a few minutes
   because every frame is drawn, so it runs on request from your PC, not in the scheduled runs.
 
 ## Sharing kit (LinkedIn, X, Reddit)
@@ -462,6 +462,8 @@ It needs a few weeks of data. `SUBSCRIBERS_PATH` overrides the file location. Lo
 6. Trigger it manually first: **Actions → Autopost → Run workflow** (defaults to a dry run).
 
 ## Run locally
+
+The project supports **Python 3.12 only** (see `.python-version`; the Autopost and Tests workflows both use 3.12).
 
 ```powershell
 python -m venv .venv

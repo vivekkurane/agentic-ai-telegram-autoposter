@@ -778,7 +778,12 @@ class SizeLimitTests(unittest.TestCase):
     def test_deeply_nested_json_is_not_json_and_does_not_crash(self):
         deep = "[" * 3000 + "]" * 3000
         self.assertLess(len(deep), D.MAX_RESPONSE_CHARS)
-        self.assert_rules(D.direct(content_of(0), Scripted(deep)), "not_json")
+        # How deep json.loads can go is the interpreter's C recursion limit: about 1000 on 3.11, but on 3.12 it is 3000 on
+        # Windows and 10000 on Linux. So 3000 levels is "not_json" (RecursionError) on some and a parsed list, refused as
+        # "not_object", on others. Either way the reply is rejected whole and the rules fallback is used.
+        result = D.direct(content_of(0), Scripted(deep))
+        self.assertIn(result.reason_code, ("not_json", "not_object"))
+        self.assert_rules(result, result.reason_code)
         nested = '{"a":' * 1200 + "1" + "}" * 1200  # valid JSON, but not a Director reply
         self.assertIn(D.direct(content_of(0), Scripted(nested)).reason_code, ("missing_fields", "malformed", "not_json", "oversized_response"))
 

@@ -104,10 +104,12 @@ jobs:
           echo "Commit checked out: $(git rev-parse HEAD)"
           echo "Started at: $(date -u '+%Y-%m-%d %H:%M UTC')"
 
+      # Python 3.12 is the project's only supported version (see .python-version and tests/test_python_version.py).
+      # The gate job and the watchdog use the runner's system python3 (standard library only): no setup-python there.
       - uses: actions/setup-python@v5
         id: python
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: pip
 
       # Each step's output is also copied to a file, so a failure alert can quote the useful lines. The program is
