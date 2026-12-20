@@ -1335,5 +1335,16 @@
       ]
     },
     "image_source": "svg"
+  },
+  {
+    "date": "2026-12-20",
+    "slot": "pm",
+    "pillar": "poll",
+    "headline": "In a multi-tenant RAG system, which approach correctly enforces per-user document access?",
+    "urls": [],
+    "status": "published",
+    "message_id": 108,
+    "entry_id": "2026-12-20-1900-IST/50631513910/1/published",
+    "kind": "quiz"
   }
 ]
