@@ -26,7 +26,7 @@ The system must dynamically select the research query and post angle based on th
 ---
 
 ## 3. Technical Architecture & Tech Stack
-* **Language:** Python 3.11+
+* **Language:** Python 3.12 (the only supported version; see `.python-version`)
 * **Search / Research API:** Tavily Search API (`search_depth="advanced"`, filtering recent 2–3 days).
 * **LLM Synthesis Engine:** Anthropic Claude API (`claude-3-7-sonnet-latest` or `claude-sonnet-4-6`).
 * **Publishing API:** Telegram Bot API (`sendMessage` endpoint).
