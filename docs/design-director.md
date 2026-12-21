@@ -52,7 +52,7 @@ outputs do not support them; lengths are checked in Python).
 | `emphasis`, `icons` | `marker/underline/color/none`, `badge/inline/none` | `emphasis`, `icons` |
 | `flow_strip` | `auto`, `hide` (not for a workflow) | flow row block kept or removed |
 | `try_it` | `auto`, `omit` | callout block kept or removed |
-| `concept`, `rationale` | short free text (cut to 140 / 240, cleaned) | `concept` in the spec and the result's metadata; **never drawn** |
+| `concept`, `rationale` | short free text (cut to 140 / 240, cleaned) | `concept` in the spec; both stay in memory on `DirectorResult.choice` for the run. **Never drawn, never stored, never logged** (see Privacy below) |
 
 ### What `mood` does today
 
@@ -153,15 +153,34 @@ Switching the Director on in any run, the workflow inputs and the Stage D live e
 | `autopost/design/budget.py` | The price allowlist, the conservative input estimate, `BudgetManager` (reserve before, settle after), limits and their environment parsing. Stdlib only. |
 | `autopost/design/design_step.py` | The flag, the settings, `DesignStep.apply(draft, ...)` for the pipeline, `design_meta` sanitising. Loads nothing heavy until the flag is on. |
 
-### The flag
+### The flags (two switches)
 
 `DESIGN_ENGINE` is OFF unless it is exactly `1`, `true`, `yes` or `on` (any letter case, surrounding spaces ignored). Unset,
 blank, `0`, `false`, `no`, `off` and every other value (`maybe`, `2`, `enabled`, ...) mean OFF. (`main._is_off`, whose default is
-ON, is not used.) Even when it is on, the Director only runs in a **dry run**: in a live run the flag is ignored and
-"DESIGN_ENGINE is ignored: the Creative Director only runs in a dry run until it is separately approved" is logged. The
-workflow passes no `DESIGN_ENGINE`, so nothing can turn it on in a scheduled or manual run. When it is OFF `main.py` constructs
-no client and no budget, calls nothing, and does not import the Anthropic client, the budget or the engine: the existing SVG,
-standard-card and text chain is exactly what it was.
+ON, is not used.) It is required for every execution of the Director.
+
+| `DESIGN_ENGINE` | `DESIGN_ENGINE_LIVE` | dry run | live (real) run |
+|---|---|---|---|
+| off or unset | anything | off | off |
+| on | off or unset | Director runs | **ignored**, logged, nothing built |
+| on | on | Director runs | Director runs |
+
+`DESIGN_ENGINE_LIVE` is read exactly like `DESIGN_ENGINE` and is a separate, second switch for real posts. On its own it does
+nothing. In a live run with `DESIGN_ENGINE` on and `DESIGN_ENGINE_LIVE` not on, "DESIGN_ENGINE is ignored in a live run: the
+Creative Director runs there only when DESIGN_ENGINE_LIVE is also switched on" is logged and the existing chain runs. The
+workflow passes neither variable (P1.3 step 1 changes no workflow), so nothing can turn the Director on in a scheduled or manual
+run until a later, separately approved step does. When the Director is OFF `main.py` constructs no client and no budget, calls
+nothing, and does not import the Anthropic client, the budget or the engine: the existing SVG, standard-card and text chain is
+exactly what it was. To switch it off at once, make either variable not true (delete it, or set it to `false`): it is read at the
+start of each run.
+
+**A live run is still approved by the admin.** The step runs before the draft is sent to the admin, replaces only the picture
+(and its note and metadata), and cannot approve, skip, publish, read or write history or change the ledger. Every Director
+failure (API error, timeout, invalid reply, no budget, bad configuration) gives the rule-based design with a visible note in the
+approval preview ("Director not used (reason)"); if the design engine itself fails, the standard card follows with a note.
+In a live run the run log gets one report at the end (after the review and any regenerations):
+`Design Director: n/4 call(s), spend $x of $0.150000 (model ..., effort ...)` and one `  design: archetype/variant, palette,
+source=...` line per draft, with no post text, prompt, reply, concept or key.
 
 ### Settings (environment, all optional; blank means the default; anything invalid disables the Director for the run)
 
@@ -173,6 +192,7 @@ one.
 | Variable | Default (= ceiling) | Allowed |
 |---|---|---|
 | `DESIGN_ENGINE` | OFF | see above |
+| `DESIGN_ENGINE_LIVE` | OFF | same values as `DESIGN_ENGINE`; needed in addition for a live run, never enough alone |
 | `DESIGN_DIRECTOR_MODEL` | `claude-sonnet-5-5` | only models in the price allowlist |
 | `DESIGN_DIRECTOR_EFFORT` | `low` | `low`, `medium`, `high` |
 | `DESIGN_DIRECTOR_MAX_CALLS_PER_DRAFT` | 1 | 1 |
@@ -276,9 +296,35 @@ stated exactly:
 
 One line per call: `DESIGN_DIRECTOR model=... outcome=... in=... out=... cost_usd=... latency_ms=... request_id=... calls=n/4
 spend_usd=x/0.150000`. No prompt, reply, concept, key or exception text is logged. `Draft` and `LessonDraft` gain an optional
-`design_meta` (sanitised: fixed keys, plain values, capped text, no `<` or `>`), shown only in the admin preview note and stored
+`design_meta` (sanitised: fixed keys, and only fixed names, short codes, numbers and flags), shown only in the admin preview note and stored
 only as an optional `design` field on a history entry whose `image_source` is `design`. It is never put in a caption, old history
 entries are untouched, and a dry run writes no history. Regeneration passes the rejected drafts' `design_meta` back as `rejected`.
+
+#### Privacy: what history.json keeps (and what it does not)
+
+`history.json` is committed to a public repository, so it keeps **only code-controlled values**: names from fixed lists, short
+snake_case codes, numbers and flags. No string written by the model, and no fragment of a rejected reply, is stored. The
+Director's `concept` and `rationale` are internal notes that carry no decision once the reply is validated; they, and the readable
+`reason` and variety notes, exist only in memory for the run (`DirectorResult.choice`, `.reason`, `.variety.adjustments`). They
+are not in `design_meta`, not in the history entry, not in the admin note and not in any log line.
+
+Two places enforce this: `DirectorResult.meta()` emits only codes, and `sanitize_meta` (the only writer of the `design` field,
+called from `main._record`) re-checks every value against a fixed list or pattern and drops anything else. Tests fail if either
+changes.
+
+Stored: `director` (`director`, `rules` or `spec`); `archetype`, `variant` (only if valid for that archetype), `palette`, `style`,
+`background` and `director_mood`, each only if it is on its fixed list; `scale`, `attempts`, `variety_satisfied`;
+`director_fallback` (a code such as `client_timeout`, `unsupported` or `combination`; anything that is not a plain code becomes
+`unknown`); `fell_back_from` (`archetype/variant`, both valid); `director_adjustments` (only `archetype_changed`,
+`palette_changed`, `rejected_design_avoided`); `qa_warnings` (the issue code only, such as `contrast`, never its detail); and
+`dropped` (code-like block names).
+
+Not stored at all: `director_fallback_reason` (the text could quote a value from a rejected reply, so the field was removed, not
+trimmed), the readable adjustment notes, QA warning details, the concept and the rationale.
+
+Migration: none needed. The history on `main` has no entry with a `design` field (the Director has not run in a live post), and
+this change rewrites nothing. If an older entry ever does carry `director_concept` or `director_rationale`, it is left exactly as
+it is (history entries are never silently rewritten); it can be removed by hand in a separate, reviewed change.
 
 ### Pipeline
 

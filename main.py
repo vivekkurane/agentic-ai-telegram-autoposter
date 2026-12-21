@@ -441,7 +441,8 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
     seen = history_mod.seen_urls(history)
 
     client = anthropic.Anthropic(api_key=config.anthropic_api_key)
-    # P1.3-1b-2a: None unless DESIGN_ENGINE is on AND this is a dry run, so a normal run does exactly what it did before.
+    # P1.3-1b-2a: None unless DESIGN_ENGINE is on AND (this is a dry run OR DESIGN_ENGINE_LIVE is also on), so a normal run
+    # does exactly what it did before. Every post still waits for the admin's approval.
     design = design_step.DesignStep.from_env(client, dry_run=dry_run)
     rejected_designs: list[dict] = []  # design metadata of drafts the admin rejected (regenerate fills it)
 
@@ -621,6 +622,8 @@ def _execute(config: Config, dry_run: bool, now: datetime, slot: str, pillar: Pi
             raise
     except PublishError as exc:
         raise RunFailed(str(exc)) from exc
+    finally:
+        _log_design_report(design)  # a live run: the Director's calls and spend, once, covering every regenerate
     if tracker:
         _claim_fact(tracker, lessonrec_published(message_id))
         tracker.mark(ledger.PUBLISHED, message_id=message_id)
@@ -690,6 +693,18 @@ def _practice_context(history: list[dict], tracker: ledger.Tracker | None, now: 
         log.warning("This recap links no lessons: the curriculum, ledger or history could not be read (%s: %s).",
                     type(exc).__name__, exc)
         return None
+
+
+def _log_design_report(design) -> None:
+    """The Director's calls, spend and chosen designs for this run, in the run log. No prompts, replies, post text or keys.
+    Nothing to say when the Director is off. A failure here is logged by type only and never stops a post."""
+    if design is None:
+        return
+    try:
+        for line in design.report_lines():
+            log.info(line)
+    except Exception as exc:
+        log.warning("Could not log the design report (%s).", type(exc).__name__)
 
 
 def _draft_notes(draft, avoidance: Avoidance | None) -> list[str]:

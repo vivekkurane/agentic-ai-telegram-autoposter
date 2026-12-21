@@ -156,7 +156,8 @@ class SuccessfulDecisionTests(Integration):
         for key in ("archetype", "variant", "palette", "director"):
             self.assertTrue(meta[key], key)
         self.assertTrue(all(isinstance(v, (str, int, float, bool, list)) for v in meta.values()))
-        self.assertEqual(meta["director_concept"], "A calm explainer")
+        self.assertNotIn("director_concept", meta)  # the Director's own words are never stored
+        self.assertNotIn("A calm explainer", json.dumps(meta))
         for words in (out.card.title, out.card.subtitle, out.card.points[0].body, out.text):
             self.assertNotIn(words, json.dumps(meta))
 
