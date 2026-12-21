@@ -190,7 +190,7 @@ class ShortCardBalanceTests(unittest.TestCase):
         for i in self.SHORT:
             result, c = self.render_short(i)
             self.assertEqual(qa.blocking(result.warnings), [], i)
-            self.assertLessEqual(result.meta["scale"], 1.12)
+            self.assertLessEqual(result.meta["scale"], engine.GROW_SCALES[0])
             self.assertLessEqual(self.empty_share(result), 0.42, (i, self.empty_share(result)))
 
     def test_better_than_before_the_change(self):
@@ -204,9 +204,10 @@ class ShortCardBalanceTests(unittest.TestCase):
                 engine.GROW_SPARE, archetypes.LEAD_SHARE = old_grow, old_share
             self.assertLess(self.empty_share(after), self.empty_share(before), i)
 
-    def test_card_grows_only_to_1_12_and_only_when_short(self):
+    def test_card_grows_only_to_a_listed_size_and_only_when_short(self):
         tiny, _ = self.render_short(3)
-        self.assertEqual(tiny.meta["scale"], 1.12)
+        self.assertIn(tiny.meta["scale"], engine.GROW_SCALES)
+        self.assertGreater(tiny.meta["scale"], 1.12)  # the minimum-content card is drawn larger than the old 1.12 cap
         stress = content_of(SYNTHETIC[2])
         spec = parse_spec(make_spec("code_spotlight", "top", "midnight", stress), stress)
         self.assertLess(render(spec, stress, draw=False).meta["scale"], 1.0)  # a full card is never enlarged
@@ -300,3 +301,104 @@ class CodeVarietyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def largest_empty_band(scene) -> float:
+    """The tallest empty horizontal strip inside the content area, as a share of that area (the footer is excluded)."""
+    top, bottom = TG_CARD.margin, TG_CARD.content_bottom
+    spans = sorted((max(n.box[1], top), min(n.box[1] + n.box[3], bottom)) for n in scene.nodes
+                   if n.box[1] < bottom - 1 and n.box[3] > 0)
+    gaps, cursor = [], top
+    for a, b in spans:
+        if a > cursor:
+            gaps.append(a - cursor)
+        cursor = max(cursor, b)
+    if bottom > cursor:
+        gaps.append(bottom - cursor)
+    return max(gaps, default=0) / (bottom - top)
+
+
+class EmptyBandTests(unittest.TestCase):
+    """P1.3-1b-3: short cards are drawn larger (1.30 / 1.22 / 1.12) and the body is centred between the header and the
+    footer, so no card has one large empty band (the live evaluation's most visible weakness)."""
+
+    SHORT = (0, 1, 3)
+
+    def render_short(self, i, **spec_over):
+        c = content_of(SYNTHETIC[i])
+        arch, variant = compatible(c)[0]
+        spec = parse_spec(make_spec(arch, variant, "midnight", c), c)
+        return render(replace(spec, **spec_over) if spec_over else spec, c, draw=False), c
+
+    def old_behaviour(self, i):
+        old = (engine.GROW_SPARE, engine.GROW_SCALES, archetypes.LEAD_SHARE)
+        engine.GROW_SPARE, engine.GROW_SCALES, archetypes.LEAD_SHARE = 10.0, (1.12,), 0.0  # no growth, no centring
+        try:
+            return self.render_short(i)[0]
+        finally:
+            engine.GROW_SPARE, engine.GROW_SCALES, archetypes.LEAD_SHARE = old
+
+    def test_the_largest_empty_band_is_smaller_than_before(self):
+        for i in self.SHORT:
+            after, _ = self.render_short(i)
+            self.assertLess(largest_empty_band(after.scene), largest_empty_band(self.old_behaviour(i).scene), i)
+
+    def test_short_cards_have_no_large_band(self):
+        for i in self.SHORT:
+            after, _ = self.render_short(i)
+            self.assertLessEqual(largest_empty_band(after.scene), 0.25, (i, largest_empty_band(after.scene)))
+
+    def test_centring_alone_shrinks_the_band(self):
+        c = content_of(SYNTHETIC[3])
+        spec = parse_spec(make_spec("steps", "list", "midnight", c), c)
+        old = (engine.GROW_SPARE, archetypes.LEAD_SHARE)
+        try:
+            engine.GROW_SPARE, archetypes.LEAD_SHARE = 10.0, 0.0  # growth off in both runs: only the centring differs
+            before = largest_empty_band(render(spec, c, draw=False).scene)
+            archetypes.LEAD_SHARE = 1.0
+            after = largest_empty_band(render(spec, c, draw=False).scene)
+        finally:
+            engine.GROW_SPARE, archetypes.LEAD_SHARE = old
+        self.assertLess(after, before)
+
+    def test_only_listed_sizes_are_used_and_a_full_card_is_never_enlarged(self):
+        allowed = set(engine.SCALES) | set(engine.GROW_SCALES)
+        for i, sample in enumerate(SYNTHETIC):
+            c = content_of(sample)
+            arch, variant = compatible(c)[0]
+            result = render(parse_spec(make_spec(arch, variant, "midnight", c), c), c, draw=False)
+            self.assertIn(result.meta["scale"], allowed, i)
+            self.assertEqual(qa.blocking(result.warnings), [], i)
+        stress = content_of(SYNTHETIC[2])
+        spec = parse_spec(make_spec("code_spotlight", "top", "midnight", stress), stress)
+        self.assertLess(render(spec, stress, draw=False).meta["scale"], 1.0)
+
+    def test_a_heading_that_would_wrap_blocks_that_size(self):
+        c = content_of(SYNTHETIC[0])
+        spec = parse_spec(make_spec("comparison", "columns", "midnight", c), c)
+        base = render(spec, c, draw=False).scene
+        self.assertFalse(engine._heads_wrap_more(base, base))
+        heads = [k for k, n in enumerate(base.nodes) if isinstance(n, Text) and n.role == "text:head"]
+        self.assertTrue(heads)
+        wrapped = Scene(base.width, base.height, base.background, list(base.nodes))
+        node = wrapped.nodes[heads[0]]
+        wrapped.nodes[heads[0]] = replace(node, lines=node.lines + node.lines)  # the heading now takes two lines
+        self.assertTrue(engine._heads_wrap_more(base, wrapped))
+
+    def test_the_grown_card_keeps_the_safe_margins_and_footer(self):
+        for i in self.SHORT:
+            result, _ = self.render_short(i)
+            left, top, right, bottom = TG_CARD.safe
+            for t in result.scene.texts():
+                x, y, w, h = t.box
+                self.assertGreaterEqual(x, left - 1)
+                self.assertLessEqual(x + w, right + 1)
+            body = [t for t in result.scene.texts() if t.role != "text:brand"]
+            self.assertLessEqual(max(t.box[1] + t.box[3] for t in body), TG_CARD.content_bottom + 1)
+
+    def test_the_rendered_grown_card_passes_every_check(self):
+        c = content_of(SYNTHETIC[3])
+        spec = parse_spec(make_spec("steps", "list", "aurora", c), c)
+        result = render(spec, c)
+        self.assertGreater(result.meta["scale"], 1.12)
+        self.assertEqual(qa.blocking(result.warnings), [])
