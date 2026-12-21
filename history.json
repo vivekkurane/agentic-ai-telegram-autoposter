@@ -1346,5 +1346,65 @@
     "message_id": 108,
     "entry_id": "2026-12-20-1900-IST/50631513910/1/published",
     "kind": "quiz"
+  },
+  {
+    "date": "2026-12-21",
+    "slot": "am",
+    "pillar": "repos",
+    "headline": "framesmith: Make Your Coding Agent Design Before Coding",
+    "urls": [
+      "https://github.com/vicmaster/framesmith"
+    ],
+    "status": "published",
+    "message_id": 109,
+    "entry_id": "2026-12-21-1000-IST/50728567420/1/published",
+    "notes": [
+      "canvas_evaluate scores each screen and the agent presents only on a READY verdict.",
+      "Designs are plain HTML/CSS and open JSON in your repo, rendered via headless Chrome.",
+      "11 page patterns, 6 phone screens and 6 desktop-app screens, each scoring above 95."
+    ],
+    "try_it": "npx framesmith install",
+    "card": {
+      "title": "framesmith: Design Before Code",
+      "subtitle": "An MCP server that makes your coding agent design, check, then build UI.",
+      "points": [
+        {
+          "head": "Ask about the product",
+          "body": "The agent asks who it is for and what the screen must do, not about colours.",
+          "icon": "forum"
+        },
+        {
+          "head": "Roll a design direction",
+          "body": "Concepts come from your product's world; one is picked by seed to avoid generic looks.",
+          "icon": "auto_awesome"
+        },
+        {
+          "head": "Pass the quality gate",
+          "body": "canvas_evaluate checks contrast, cliché tells and empty/loading states until READY.",
+          "icon": "verified_user"
+        },
+        {
+          "head": "Review in your browser",
+          "body": "Leave comments pinned to elements; the agent addresses them before writing code.",
+          "icon": "visibility"
+        }
+      ],
+      "code": [
+        "npx framesmith install",
+        "npx framesmith doctor"
+      ],
+      "flow": [
+        "Ask",
+        "Direction",
+        "Build",
+        "canvas_evaluate",
+        "Review"
+      ],
+      "highlight": [
+        "framesmith",
+        "Design"
+      ]
+    },
+    "image_source": "svg"
   }
 ]
