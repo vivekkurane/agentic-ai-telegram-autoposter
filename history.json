@@ -1456,5 +1456,61 @@
       ]
     },
     "image_source": "svg"
+  },
+  {
+    "date": "2026-12-21",
+    "slot": "pm",
+    "pillar": "workflows",
+    "headline": "Make Your RAG Say \"I Don't Know\"",
+    "urls": [
+      "https://medium.com/codetodeploy/from-prototype-to-production-10-lessons-from-deploying-rag-858df815ff01"
+    ],
+    "status": "published",
+    "message_id": 111,
+    "entry_id": "2026-12-21-1900-IST/50811599764/1/published",
+    "notes": [
+      "Instruct the model to answer only from the retrieved context.",
+      "Require a citation for every claim and show it to the user.",
+      "Set a retrieval confidence threshold that triggers a decline or clarifying question."
+    ],
+    "try_it": "Write a RAG system prompt that answers only from provided context, cites a source for every claim, and replies \"I couldn't find that\" when context is insufficient.",
+    "card": {
+      "title": "Teach Your RAG to Say \"I Don't Know\"",
+      "subtitle": "Guardrails that turn confident wrong answers into safe refusals",
+      "points": [
+        {
+          "head": "Ground the prompt",
+          "body": "Tell the model to answer only from the retrieved context, nothing else.",
+          "icon": "rule"
+        },
+        {
+          "head": "Require citations",
+          "body": "Every claim needs a source, and the user can see it.",
+          "icon": "fact_check"
+        },
+        {
+          "head": "Set a threshold",
+          "body": "Below a retrieval confidence cutoff, decline or ask a clarifying question.",
+          "icon": "tune"
+        },
+        {
+          "head": "Test unanswerable questions",
+          "body": "Add questions your documents cannot answer and check the system refuses.",
+          "icon": "bug_report"
+        }
+      ],
+      "code": [],
+      "flow": [
+        "Retrieve",
+        "Check score",
+        "Answer + cite",
+        "Decline"
+      ],
+      "highlight": [
+        "RAG",
+        "I Don't Know"
+      ]
+    },
+    "image_source": "card"
   }
 ]
