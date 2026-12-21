@@ -976,7 +976,8 @@ class SourceTests(unittest.TestCase):
         workflows = os.path.join(ROOT, ".github", "workflows")
         for n in os.listdir(workflows):
             text = read_text(os.path.join(workflows, n))
-            for word in ("EVAL_API_KEY", "design.evaluation", "DESIGN_ENGINE"):
+            # DESIGN_ENGINE is deliberately passed through autopost.yml (default off); tests/test_design_workflow_vars.py guards that.
+            for word in ("EVAL_API_KEY", "design.evaluation"):
                 self.assertNotIn(word, text, n)
 
     def test_the_design_engine_gate_for_production_is_untouched(self):
