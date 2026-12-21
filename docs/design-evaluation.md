@@ -1,21 +1,23 @@
 # Creative Director evaluation harness (P1.3-1b-2c-2)
 
-An **offline** harness that prepares a controlled comparison of the rule-based design engine (**arm A**) with the AI Creative
-Director (**arm B**) on 30 authored AI-education topics. In this phase nothing real is called: arm B runs against a
-**simulated SDK**. The real-API evaluation is a later phase that needs its own approval (see "The real evaluation" below).
+A harness for a controlled comparison of the rule-based design engine (**arm A**) with the AI Creative Director (**arm B**) on
+30 authored AI-education topics. Every command is **offline** (arm B against a **simulated SDK**) except `live`, which runs
+one stage against the real API (see "The live evaluation" below). The live command is built but has never been run; running it
+needs its own approval and a dedicated key.
 
-Code: `autopost/design/evaluation/`. Tests: `tests/test_design_evaluation.py`. Nothing in `main.py`, the workflows, the Worker or
-the approval/publishing code imports or calls it.
+Code: `autopost/design/evaluation/`. Tests: `tests/test_design_evaluation.py` (offline) and
+`tests/test_design_evaluation_live.py` (the live runner, with fake SDK objects only). Nothing in `main.py`, the workflows, the
+Worker or the approval/publishing code imports or calls it.
 
 ## Safety boundaries (enforced in code, tested)
 
 | Boundary | How |
 |---|---|
-| No real API call | There is no real client in the package and no command or option that builds one (`anthropic.Anthropic` is never constructed). The only SDK object is `simulated.SimulatedSDK`. |
-| No API key | No module reads an API key or any environment value except the *names* in `guard.UNSAFE_ENV` (checked for presence only; values are never printed). The production `ANTHROPIC_API_KEY` is never read. |
+| No real API call offline | Only `live.py` can build a real client, and only the `live` command runs it. Every other module is checked to be free of it (`test_the_harness_has_no_real_client_path`); `check`, `plan`, `baseline`, `simulate`, `packet` and `analyze` use `simulated.SimulatedSDK` or no SDK. |
+| No API key offline | Outside `live.py` no module reads an API key or any environment value except the *names* in `guard.UNSAFE_ENV` (presence only; values are never printed). The production `ANTHROPIC_API_KEY` is never read anywhere in the package, and its name does not appear in `live.py`. |
 | No Telegram | The package imports no Telegram client, publisher, approval, ledger, config or `requests` (an AST test and a subprocess `sys.modules` test check this). `autopost/design/telegram.py` is only the card-drawing adapter the design step already uses. |
 | Unsafe environment | Every command refuses (exit 3) when `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, `ADMIN_CHAT_ID`, `GITHUB_ACTIONS`, `GITHUB_WORKFLOW`, `GITHUB_RUN_ID`, `GITHUB_EVENT_NAME` or `CI` is set (non-empty, not `0/false/no/off`). `python -m` also refuses if a publishing module is already loaded. |
-| No network | Every command runs inside `guard.NetworkGuard()` with an **empty allowlist**: DNS lookups and socket connections raise. |
+| No network | Every command except `live` runs inside `guard.NetworkGuard()` with an **empty allowlist**: DNS lookups and socket connections raise. `live` runs its one stage inside a guard whose allowlist is `api.anthropic.com` alone. |
 | No production files touched | The dataset is authored in code. `history.json`, `ledger.json`, `subscribers.csv` are never read or written. |
 | Output location | Only under the git-ignored `preview/` folder (or the temp folder in tests). Anything else is refused. |
 | Same request as production | Arm B runs the production `DesignStep` and `AnthropicDirectorClient`. `AuditedSDK` checks every request against the approved parameters (model, effort, `max_tokens` <= 2000, exactly `max_retries=0` and a timeout <= 30 s, exactly the five request fields, one user message) **before** it reaches the SDK; a mismatch is not sent and halts the experiment (`configuration_drift`). |
@@ -31,6 +33,8 @@ python -m autopost.design.evaluation baseline [--out DIR]
 python -m autopost.design.evaluation simulate [--out DIR] [--stage smoke|pilot|main|all] [--scenario KIND] [--script 3=truncated,7=refusal] [--acknowledge-review]
 python -m autopost.design.evaluation packet   [--out DIR] [--seed N]
 python -m autopost.design.evaluation analyze  [--out DIR] --scores score_sheet.csv
+python -m autopost.design.evaluation live-check
+python -m autopost.design.evaluation live --stage smoke|pilot|main --confirm-spend [--out DIR] [--effort low|medium|high] [--acknowledge-review]
 ```
 
 `--out` defaults to `preview/p13-1b2c-eval/sim`. `--scenario`/`--script` choose what the *simulated* calls do
@@ -102,15 +106,33 @@ directional; a paired sign test is reported but nothing is claimed beyond it.
 The blind packet uses neutral names (`T07_left.png`), pixel-only PNGs with no metadata, a seeded balanced left/right shuffle
 and a separate key file. `check_no_leak` fails the build if a file name, image metadata or text names a system.
 
-## The real evaluation (NOT implemented, needs separate approval)
+## The live evaluation (built, not yet run; separate approval for every stage)
 
-Prerequisites (from the Phase 1 plan): a funded Anthropic workspace with a spend limit (about $2) and a dedicated key,
-supplied only in the user's own terminal for that process under a variable that is *not* the production one; Python 3.12.
+`autopost/design/evaluation/live.py` passes a real Anthropic client into the existing `Experiment` instead of the simulated one.
+Everything else is unchanged: `AuditedSDK`, the write-ahead ledger (mode `live`), the $1.00 experiment ceiling, the $0.60 review
+pause, the stage gates and the stop rules.
 
-What must be added first, each with its own review: a real-client command that builds the client from that dedicated variable,
-passes it to `Experiment` instead of `SimulatedSDK` (everything else, including `AuditedSDK`, the ledger and the stop rules, is
-already in place), and extends `NetworkGuard` with an allowlist of `api.anthropic.com` only; a test that the key is never
-printed, logged or written; and the mode `live` in the ledger. Then run `smoke`, review, `pilot`, review, `main`. Known
-unknowns that only a real request can settle: whether `effort` and `format` combine in one `output_config`, real token counts
-against the input bound, truncation at effort `low` (the official guidance warns about it with structured outputs), real
-latency including the first-request schema compile, and the account's rate-limit tier.
+**Prerequisites (the user's, not the code's):** a funded Anthropic workspace with its own spend limit (about $2) and a dedicated
+key in it; Python 3.12; the arm-A baseline present in the output folder (`baseline --out DIR` first). The key is supplied only
+in your own terminal, for that command, as `ANTHROPIC_EVAL_API_KEY`. It is never a command-line option, never written to a
+file and never read from `.env`.
+
+| Safeguard | How |
+|---|---|
+| Dedicated key only | `live.read_eval_key` reads `ANTHROPIC_EVAL_API_KEY` and nothing else. A missing, blank or malformed value stops the command (exit 3) with a message that contains no part of the key. The production key variable is never read and is not a fallback. |
+| One host | The stage runs inside `NetworkGuard(("api.anthropic.com",))`. A name lookup of any other host, a connection to any other host, and a connection to any address that the allowed host did not resolve to, raise. The client has an explicit base URL, and the command refuses to start when `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_LOG`, `ANTHROPIC_API_URL` or a proxy variable is set (names are shown, values never are). |
+| No retries | The client is built with `max_retries=0` and a 30 s timeout (5 s connect), and `AuditedSDK` also sets `with_options(max_retries=0, timeout=...)`. It now sends the request through the client copy that `with_options` returns (the SDK returns a copy; the old code called the original) and refuses a copy whose `max_retries` is not 0. A topic that was attempted is never sent again. |
+| Budget | $1.00 experiment ceiling and $0.60 review pause (neither can be changed from the command line or the environment); per run at most 4 calls, $0.15, 2,000 output and 8,000 input tokens; one call per draft. Each call's worst case is written to the ledger **before** the request; a process that dies in between is charged that worst case on the next open and the experiment halts. |
+| Sticky halts | Authentication, permission, billing and rate-limit errors, a rejected first request, missing usage, configuration drift and an interrupted call halt the experiment for good; delete the output folder to start over. A halted folder never sends again, whatever flags are passed. |
+| Explicit and staged | `--confirm-spend` is required, `--stage` is one of smoke, pilot, main (never "all"), and each stage needs the previous one to have passed. The stage's worst-case cost and the ledger's spent/remaining are printed before any call. |
+| No leak | Every printed line is scrubbed of the key and of key-shaped text; an unexpected error prints only its type; after each stage the output folder is scanned for the key (file names only are reported, exit 5). |
+| CI | The command refuses to run under `CI` or `GITHUB_ACTIONS` (`guard.UNSAFE_ENV`), and no workflow or production module references it. |
+
+Exit codes: 0 stage passed, 1 stage failed or paused, 2 refused (halted, order, mode mismatch, no baseline), 3 unsafe or missing
+configuration, 4 unexpected error, 5 the key was found in the output.
+
+Procedure (each step only after approval): `live-check`, then `live --stage smoke --confirm-spend`, review the output and
+`results.jsonl`, then `pilot`, review, then `main`. If the experiment pauses at $0.60 review the spend, then rerun the same stage
+with `--acknowledge-review`. Known unknowns that only a real request can settle: whether `effort` and `format` combine in one
+`output_config`, real token counts against the input bound, truncation at effort `low` (the official guidance warns about it with
+structured outputs), real latency including the first-request schema compile, and the account's rate-limit tier.

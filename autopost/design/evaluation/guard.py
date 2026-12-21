@@ -5,7 +5,9 @@
    in particular no API key variable of any kind.
 2. `forbidden_modules_loaded(...)`: refuses to start in a process that already imported a publishing path.
 3. `NetworkGuard`: while active, name resolution and socket connections raise unless the host is in `allowed_hosts`.
-   In this offline phase the harness always uses an EMPTY allowlist, so nothing can leave the machine.
+   Every offline command uses an EMPTY allowlist, so nothing can leave the machine. Only the live runner (live.py) passes
+   an allowlist, and it is `api.anthropic.com` alone. The address a listed host resolved to is allowed to be connected to
+   (a connection is made to an address, not to a name); no other address is.
 4. `safe_output_dir(path)`: artifacts may only be written under the repository's git-ignored `preview/` folder (or the
    system temporary folder, used by tests).
 """
@@ -94,20 +96,32 @@ class NetworkGuard:
     def __init__(self, allowed_hosts: Iterable[str] = ()):
         self.allowed = frozenset(h.lower() for h in allowed_hosts)
         self.blocked: list[str] = []
+        self._ips: set[str] = set()  # addresses that an allowed host name resolved to during this guard
         self._saved: tuple | None = None
 
     def _host_ok(self, host: object) -> bool:
-        return isinstance(host, str) and host.lower() in self.allowed
+        return isinstance(host, str) and (host.lower() in self.allowed or host in self._ips)
+
+    def _remember(self, answer: object) -> None:
+        """Note the addresses an allowed name resolved to: the later connect() is made to one of them, not to the name."""
+        try:
+            for entry in answer:
+                self._ips.add(str(entry[4][0]))
+        except (TypeError, IndexError, KeyError):
+            pass
 
     def __enter__(self) -> "NetworkGuard":
         guard = self
         real_getaddrinfo, real_create, real_connect = socket.getaddrinfo, socket.create_connection, socket.socket.connect
+        real_connect_ex = socket.socket.connect_ex
 
         def getaddrinfo(host, *a, **k):
             if not guard._host_ok(host):
                 guard.blocked.append(f"dns:{host}")
                 raise NetworkBlocked(f"network blocked by the evaluation harness (lookup of {host!r})")
-            return real_getaddrinfo(host, *a, **k)
+            answer = real_getaddrinfo(host, *a, **k)
+            guard._remember(answer)
+            return answer
 
         def create_connection(address, *a, **k):
             host = address[0] if isinstance(address, tuple) and address else address
@@ -123,11 +137,20 @@ class NetworkGuard:
                 raise NetworkBlocked(f"network blocked by the evaluation harness (connection to {host!r})")
             return real_connect(self_, address, *a, **k)
 
-        self._saved = (real_getaddrinfo, real_create, real_connect)
+        def connect_ex(self_, address, *a, **k):
+            host = address[0] if isinstance(address, tuple) and address else address
+            if not guard._host_ok(host):
+                guard.blocked.append(f"connect:{host}")
+                raise NetworkBlocked(f"network blocked by the evaluation harness (connection to {host!r})")
+            return real_connect_ex(self_, address, *a, **k)
+
+        self._saved = (real_getaddrinfo, real_create, real_connect, real_connect_ex)
         socket.getaddrinfo, socket.create_connection, socket.socket.connect = getaddrinfo, create_connection, connect
+        socket.socket.connect_ex = connect_ex
         return self
 
     def __exit__(self, *exc) -> None:
         if self._saved:
-            socket.getaddrinfo, socket.create_connection, socket.socket.connect = self._saved
+            socket.getaddrinfo, socket.create_connection, socket.socket.connect, socket.socket.connect_ex = self._saved
             self._saved = None
+            self._ips.clear()
