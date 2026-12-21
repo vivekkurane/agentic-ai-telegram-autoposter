@@ -333,9 +333,12 @@ rules (no repeated archetype or palette, no archetype three times in six, no rej
 engine still draws and QA-checks it. Any problem, including an oversized reply or input, falls back to the rule-based design.
 P1.3-1b-2a adds the Anthropic-backed client (`anthropic_client.py`: structured output, no retries, typed errors), a conservative budget
 (`budget.py`: a verified price allowlist; hard ceilings of 1 call per draft, 4 per run, 2,000 output tokens, $0.15 per run and a 30 s overall deadline) and a pipeline step
-(`design_step.py`). It is **off by default**: `DESIGN_ENGINE` must be `1`, `true`, `yes` or `on`, and it only runs in a dry run;
-the workflow passes no flag. No live API call has been made; the tests use fake clients. Turning it on anywhere needs separate
-approval. Details: [docs/design-director.md](docs/design-director.md).
+(`design_step.py`). It is **off by default** and has two switches: `DESIGN_ENGINE` (`1`, `true`, `yes` or `on`) is needed for any
+run and enables it in a dry run; a live run also needs `DESIGN_ENGINE_LIVE` set the same way (on its own it does nothing). Every
+post still waits for the admin's approval, and any Director failure falls back to the rule-based or standard card. The workflow
+passes neither variable yet, so production is unchanged. Live evaluation calls were made only by the separate evaluation runner,
+under its own key and budget; the pipeline has made none. Turning it on anywhere needs separate approval. Details:
+[docs/design-director.md](docs/design-director.md).
 
 ## Stronger sources
 

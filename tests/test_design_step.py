@@ -353,19 +353,18 @@ class MetadataTests(Offline):
     def test_sanitize_keeps_a_fixed_set_of_short_plain_values(self):
         raw = {"archetype": "steps", "variant": "list", "palette": "graphite", "scale": 0.92, "attempts": 2,
                "director_concept": "c" * 500, "director_rationale": "r\x00\n‮" + "x" * 500, "evil": "x",
-               "render_ms": 12, "qa_warnings": ["w" * 400] * 9, "director_adjustments": ["a", 5, "b"],
+               "render_ms": 12, "qa_warnings": ["contrast: subtitle 3.5:1 needs 4.5:1"] + ["w" * 400] * 9,
+               "director_adjustments": ["palette_changed", 5, "free text", "palette_changed"],
                "variety_satisfied": True, "dropped": ["callout"], "style": {"nested": 1}}
         got = S.sanitize_meta(raw)
         self.assertEqual(got["archetype"], "steps")
         self.assertEqual(got["scale"], 0.92)
-        self.assertEqual(len(got["director_concept"]), 140)
-        self.assertEqual(len(got["director_rationale"]), 240)
-        self.assertNotIn("\x00", got["director_rationale"])
-        self.assertNotIn("‮", got["director_rationale"])
-        self.assertNotIn("\n", got["director_rationale"])
-        self.assertEqual(len(got["qa_warnings"]), 5)
-        self.assertTrue(all(len(w) <= 120 for w in got["qa_warnings"]))
-        self.assertEqual(got["director_adjustments"], ["a", "b"])
+        self.assertNotIn("director_concept", got)  # free text from the Director is never kept
+        self.assertNotIn("director_rationale", got)
+        self.assertNotIn("evil", got)
+        self.assertEqual(got["qa_warnings"], ["contrast"])  # the issue code only; the detail and junk are dropped
+        self.assertEqual(got["director_adjustments"], ["palette_changed"])  # fixed codes only, no repeats
+        self.assertEqual(got["dropped"], ["callout"])
         self.assertTrue(got["variety_satisfied"])
         self.assertNotIn("evil", got)
         self.assertNotIn("render_ms", got)

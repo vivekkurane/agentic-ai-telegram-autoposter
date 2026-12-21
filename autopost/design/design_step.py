@@ -1,9 +1,11 @@
 """The pipeline step that uses the Creative Director (P1.3-1b-2a): off unless DESIGN_ENGINE is switched on, and then only
-in a dry run.
+in a dry run unless DESIGN_ENGINE_LIVE is ALSO switched on (a second, separate switch for real posts).
 
 `DesignStep.from_env(...)` returns None (the whole feature absent) unless `DESIGN_ENGINE` is exactly one of 1, true, yes,
-on AND the run is a dry run. With None, `main.py` runs the existing chain untouched and nothing in this file's heavy
-imports (the Anthropic client, the budget, the engine) is loaded: they are imported inside the functions that need them.
+on AND (the run is a dry run OR `DESIGN_ENGINE_LIVE` is also exactly one of those values). `DESIGN_ENGINE_LIVE` alone does
+nothing. A live run still needs the admin's approval for every post: nothing here can publish. With None, `main.py` runs
+the existing chain untouched and nothing in this file's heavy imports (the Anthropic client, the budget, the engine) is
+loaded: they are imported inside the functions that need them.
 
 With a DesignStep, `apply(draft, ...)` asks the Director for a design, draws it with the design engine and attaches the
 PNG (image_source "design"), so the Claude SVG card and the Pillow card that normally follow skip themselves. Any
@@ -25,10 +27,12 @@ from typing import Callable, Mapping
 log = logging.getLogger(__name__)
 
 FLAG = "DESIGN_ENGINE"
+FLAG_LIVE = "DESIGN_ENGINE_LIVE"  # second switch: without it the Director never runs in a real (non-dry) run
 IMAGE_SOURCE = "design"  # Draft.image_source / history image_source for a design-engine card
 DEFAULT_EFFORT = "low"
 MAX_HISTORY_DESIGNS = 50
-DESIGN_IGNORED = "DESIGN_ENGINE is ignored: the Creative Director only runs in a dry run until it is separately approved"
+DESIGN_IGNORED = ("DESIGN_ENGINE is ignored in a live run: the Creative Director runs there only when DESIGN_ENGINE_LIVE "
+                  "is also switched on")
 
 _ON = ("1", "true", "yes", "on")
 
@@ -37,6 +41,13 @@ def design_engine_requested(env: Mapping[str, str] | None = None) -> bool:
     """True only for 1/true/yes/on (any letter case, surrounding spaces ignored). Unset, blank, 0/false/no/off and every
     other value mean OFF. (main._is_off is not used: its default is ON.)"""
     value = (os.environ if env is None else env).get(FLAG)
+    return isinstance(value, str) and value.strip().lower() in _ON
+
+
+def design_engine_live_requested(env: Mapping[str, str] | None = None) -> bool:
+    """True only for 1/true/yes/on in DESIGN_ENGINE_LIVE, read exactly like DESIGN_ENGINE. It never enables the Director by
+    itself: `from_env` needs DESIGN_ENGINE too."""
+    value = (os.environ if env is None else env).get(FLAG_LIVE)
     return isinstance(value, str) and value.strip().lower() in _ON
 
 
@@ -74,41 +85,105 @@ class _Unavailable:
 
 # ----- design_meta ---------------------------------------------------------------------------------------------------
 
-_KEEP_TEXT = {"archetype": 32, "variant": 32, "palette": 32, "style": 32, "background": 32, "director": 16,
-              "director_concept": 140, "director_rationale": 240, "director_mood": 32, "director_fallback": 40,
-              "director_fallback_reason": 240, "fell_back_from": 64}
+# Privacy: what may be stored in history.json (a public file) or shown to the admin. ONLY code-controlled values are kept:
+# a name from a fixed list (archetype, variant, palette, style, background, mood, source), a short snake_case code (the
+# fallback reason code, a QA issue code, a dropped block, a variety code), or a plain number or flag. Nothing the Director
+# wrote (its concept, its rationale, any field of a rejected reply) and nothing an exception or a check wrote around such
+# values (reason texts, issue details) is ever stored: they stay in memory for the run.
+_CODE = re.compile(r"[a-z][a-z0-9_]{0,39}")
+_SOURCES = ("director", "rules", "spec")  # design_meta["director"]: the Director's design, the rule-based one, a given spec
 _KEEP_SCALAR = ("scale", "attempts", "variety_satisfied")
-_KEEP_LISTS = {"director_adjustments": (5, 160), "qa_warnings": (5, 120), "dropped": (8, 32)}
+VARIETY_CODES = ("archetype_changed", "palette_changed", "rejected_design_avoided")  # = director.VARIETY_CODES
+_MAX_LISTED = {"director_adjustments": 3, "qa_warnings": 8, "dropped": 8}
 
 
-def _text(value: object, limit: int) -> str:
-    """One printable line: control and invisible characters become spaces, runs of spaces collapse, cut at `limit`."""
-    import unicodedata
-    text = "".join(" " if unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") else c for c in str(value))
-    text = text.replace("<", " ").replace(">", " ")  # no markup survives into stored or displayed text
-    return re.sub(r"\s+", " ", text).strip()[:limit].rstrip()
+def _code(value: object) -> str:
+    """`value` if it is a short snake_case code, else "unknown": the only form in which a reason is ever stored or shown."""
+    return value if isinstance(value, str) and _CODE.fullmatch(value) else "unknown"
+
+
+def _vocabulary() -> dict:
+    """The fixed lists a stored name must come from. Imported here, not at the top: nothing heavy loads unless a design
+    is actually being stored."""
+    from .director import MOODS
+    from .palettes import PALETTE_IDS
+    from .spec import ARCHETYPES, RECIPES, SCHEMA
+
+    props = SCHEMA["properties"]
+    return {"archetypes": frozenset(ARCHETYPES), "variants": {k: frozenset(r.variants) for k, r in RECIPES.items()},
+            "palettes": frozenset(PALETTE_IDS), "styles": frozenset(props["style"]["enum"]),
+            "backgrounds": frozenset(props["background"]["properties"]["kind"]["enum"]), "moods": frozenset(MOODS)}
+
+
+def _variety_code(item: object) -> str:
+    return item if isinstance(item, str) and item in VARIETY_CODES else ""
+
+
+def _issue_code(item: object) -> str:
+    """A QA warning is "code: detail"; only the code (before the first colon) is kept, and only if it is a plain code."""
+    head = item.split(":", 1)[0].strip() if isinstance(item, str) else ""
+    return head if _CODE.fullmatch(head) else ""
+
+
+def _block_name(item: object) -> str:
+    return item if isinstance(item, str) and _CODE.fullmatch(item) else ""
+
+
+def _listed(value: object, key: str, accept) -> list[str]:
+    """The distinct items of a list that `accept` approves, in order, capped. Anything else is dropped."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: list[str] = []
+    for item in value:
+        item = accept(item)
+        if item and item not in out:
+            out.append(item)
+        if len(out) >= _MAX_LISTED[key]:
+            break
+    return out
 
 
 def sanitize_meta(meta: object) -> dict:
-    """The part of a design's metadata that may be stored or shown: a fixed set of keys, plain values, capped lengths.
-    Never raises; anything else is dropped."""
+    """The part of a design's metadata that may be stored or shown: only code-controlled values (see the privacy note above).
+    A name that is not on its fixed list, a code that is not snake_case, any free text and any extra key are dropped. A QA
+    warning is stored as its issue code only (the part before the colon), never its detail. Never raises."""
     if not isinstance(meta, dict):
         return {}
+    try:
+        vocab = _vocabulary()
+    except Exception:  # the design package could not be loaded: store nothing rather than something unchecked
+        return {}
     out: dict = {}
-    for key, limit in _KEEP_TEXT.items():
+
+    def pick(key: str, allowed) -> str:
         value = meta.get(key)
-        if isinstance(value, str) and value:
-            out[key] = _text(value, limit)
+        if isinstance(value, str) and value in allowed:
+            out[key] = value
+            return value
+        return ""
+
+    pick("director", _SOURCES)
+    archetype = pick("archetype", vocab["archetypes"])
+    if archetype in vocab["variants"]:
+        pick("variant", vocab["variants"][archetype])
+    pick("palette", vocab["palettes"])
+    pick("style", vocab["styles"])
+    pick("background", vocab["backgrounds"])
+    pick("director_mood", vocab["moods"])
+    if isinstance(meta.get("director_fallback"), str) and meta["director_fallback"]:
+        out["director_fallback"] = _code(meta["director_fallback"])
+    origin = meta.get("fell_back_from")
+    if isinstance(origin, str) and origin.count("/") == 1:
+        first, second = origin.split("/")
+        if first in vocab["variants"] and second in vocab["variants"][first]:
+            out["fell_back_from"] = origin
     for key in _KEEP_SCALAR:
         value = meta.get(key)
         if isinstance(value, bool) or (isinstance(value, (int, float)) and value == value and abs(value) < 1e6):
             out[key] = value
-    for key, (count, limit) in _KEEP_LISTS.items():
-        value = meta.get(key)
-        if isinstance(value, (list, tuple)):
-            items = [_text(v, limit) for v in value[:count] if isinstance(v, str)]
-            if items:
-                out[key] = items
+    listed = {key: _listed(meta.get(key), key, accept) for key, accept in
+              (("director_adjustments", _variety_code), ("qa_warnings", _issue_code), ("dropped", _block_name))}
+    out.update({key: items for key, items in listed.items() if items})
     return out
 
 
@@ -162,11 +237,11 @@ class DesignStep:
     @classmethod
     def from_env(cls, anthropic_client: object | None, *, dry_run: bool, env: Mapping[str, str] | None = None,
                  client_factory: Callable | None = None) -> "DesignStep | None":
-        """None when the Director must not run: the flag is not on, or this is not a dry run."""
+        """None when the Director must not run: DESIGN_ENGINE is not on, or this is a live run without DESIGN_ENGINE_LIVE."""
         env = os.environ if env is None else env
         if not design_engine_requested(env):
             return None
-        if not dry_run:
+        if not dry_run and not design_engine_live_requested(env):
             log.warning(DESIGN_IGNORED)
             return None
         try:
@@ -221,7 +296,7 @@ class DesignStep:
         line = f"Design engine ({result.source}): {meta.get('archetype', '?')}/{meta.get('variant', '?')}, " \
                f"{meta.get('palette', '?')}"
         if result.reason_code:
-            line += f"; Director not used ({_text(result.reason_code, 40)}): rule-based design"
+            line += f"; Director not used ({_code(result.reason_code)}): rule-based design"
         return replace(draft, image=png, image_source=IMAGE_SOURCE, image_note=line, design_meta=stored)
 
     def report_lines(self) -> list[str]:
@@ -234,5 +309,5 @@ class DesignStep:
                  f"${format_usd(b.limits.max_run_spend)} (model {self.settings.model}, effort {self.settings.effort})"]
         for r in self.results:
             lines.append(f"  design: {r.design.archetype}/{r.design.variant}, {r.design.palette}, source={r.source}"
-                         + (f", fallback={_text(r.reason_code, 40)}" if r.reason_code else ""))
+                         + (f", fallback={_code(r.reason_code)}" if r.reason_code else ""))
         return lines

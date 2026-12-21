@@ -394,7 +394,10 @@ class DirectTests(unittest.TestCase):
         self.assertEqual(client.calls, 1)
         self.assertEqual(result.design.archetype, "steps")
         self.assertEqual(result.meta()["director"], "director")
-        self.assertEqual(result.meta()["director_rationale"], "Steps suit a list.")
+        self.assertEqual(result.choice.rationale, "Steps suit a list.")  # in memory for this run only
+        self.assertNotIn("director_rationale", result.meta())
+        self.assertNotIn("director_concept", result.meta())
+        self.assertEqual(result.meta()["director_mood"], "editorial")
         self.assertNotIn("director_fallback", result.meta())
 
     def test_every_bad_reply_falls_back_to_the_rule_based_design(self):
@@ -483,6 +486,8 @@ class DirectTests(unittest.TestCase):
         self.assertNotEqual(result.design.archetype, "steps")
         self.assertNotEqual(result.design.palette, "graphite")
         self.assertEqual(len(result.meta()["director_adjustments"]), 2)
+        self.assertEqual(result.meta()["director_adjustments"], ["archetype_changed", "palette_changed"])
+        self.assertTrue(all("->" in note for note in result.variety.adjustments), "the readable notes stay in memory")
 
     def test_garbage_history_entries_are_ignored(self):
         result = D.direct(content_of(0), Scripted(choice_dict()), recent=[None, "x", 3, {"nope": 1}, {"archetype": ""}],

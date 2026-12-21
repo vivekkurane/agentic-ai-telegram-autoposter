@@ -518,6 +518,8 @@ def variety_violations(archetype: str, variant: str, palette: str, recent: list[
     return out
 
 
+VARIETY_CODES = ("archetype_changed", "palette_changed", "rejected_design_avoided")  # what meta() may report
+
 _EXPLAIN = {
     "previous_archetype": "repeats the previous post's archetype",
     "archetype_window": "would be the third use of that archetype in the latest six designs",
@@ -528,8 +530,9 @@ _EXPLAIN = {
 
 @dataclass(frozen=True)
 class VarietyReport:
-    adjustments: tuple[str, ...] = ()  # what was changed to satisfy a rule
+    adjustments: tuple[str, ...] = ()  # what was changed to satisfy a rule (readable; in memory, never stored)
     unsatisfied: tuple[str, ...] = ()  # rules the final design still breaks because no valid alternative exists
+    codes: tuple[str, ...] = ()  # one fixed code per adjustment (VARIETY_CODES); the only form that may be stored
 
     @property
     def satisfied(self) -> bool:
@@ -553,6 +556,7 @@ def apply_variety(choice: DirectorChoice, content: Content, recent: list[DesignR
     allowed = {e["archetype"]: e["variants"] for e in allowed_designs(content)}
     fit = topic_fit(content)
     notes: list[str] = []
+    codes: list[str] = []  # fixed codes, one per note
 
     # 1. archetype: fewest archetype-level violations; ties keep the Director's pick, then the engine's own order
     pool = [a for a in allowed if fit[a] != "weak" or not config.require_topic_fit]
@@ -568,6 +572,7 @@ def apply_variety(choice: DirectorChoice, content: Content, recent: list[DesignR
         why = "; ".join(_EXPLAIN[v] for v in variety_violations(
             choice.archetype, "", "", recent, [], replace(rules, palette_memory=0, avoid_rejected=False)))
         notes.append(f"archetype {choice.archetype} -> {best}: {choice.archetype} {why}")
+        codes.append("archetype_changed")
         choice = replace(choice, archetype=best, variant=_variant_for(best, allowed, recent),
                          flow_strip="auto" if best == "workflow" else choice.flow_strip)
 
@@ -581,6 +586,7 @@ def apply_variety(choice: DirectorChoice, content: Content, recent: list[DesignR
             pick = same_mode[F._h(seed, "director-palette") % len(same_mode)]
             notes.append(f"palette {choice.palette} -> {pick}: {choice.palette} was used in the latest "
                          f"{rules.palette_memory} designs")
+            codes.append("palette_changed")
             choice = replace(choice, palette=pick)
 
     # 3. a design a person rejected: another palette (preferring unused ones), then another variant
@@ -594,12 +600,13 @@ def apply_variety(choice: DirectorChoice, content: Content, recent: list[DesignR
                         if not variety_violations(choice.archetype, v, p, [], rejected, rules)), None)
             if hit:
                 notes.append(f"{choice.variant}/{choice.palette} -> {v}/{hit}: that design was rejected")
+                codes.append("rejected_design_avoided")
                 choice = replace(choice, variant=v, palette=hit)
                 break
 
     left = tuple(f"{choice.archetype}/{choice.palette}: {_EXPLAIN[v]}"
                  for v in variety_violations(choice.archetype, choice.variant, choice.palette, recent, rejected, rules))
-    return choice, VarietyReport(tuple(notes), left)
+    return choice, VarietyReport(tuple(notes), left, tuple(codes))
 
 
 # ----- The result ----------------------------------------------------------------------------------------------------
@@ -616,15 +623,16 @@ class DirectorResult:
     requested: DirectorRequest | None = None
 
     def meta(self) -> dict:
-        """What to store next to design_meta (not wired anywhere yet)."""
+        """What may be stored next to design_meta: the source, the variety outcome and its fixed codes, the mood (a fixed
+        list) and the fallback code. Nothing the Director or an exception wrote: not its concept or rationale (they stay on
+        `self.choice`), not the reason text (it stays on `self.reason`), not the readable adjustment notes."""
         out = {"director": self.source, "variety_satisfied": self.variety.satisfied}
         if self.choice:
-            out.update(director_concept=self.choice.concept, director_rationale=self.choice.rationale,
-                       director_mood=self.choice.mood)
+            out.update(director_mood=self.choice.mood)
         if self.reason_code:
-            out.update(director_fallback=self.reason_code, director_fallback_reason=self.reason[:240])
-        if self.variety.adjustments:
-            out["director_adjustments"] = list(self.variety.adjustments)
+            out["director_fallback"] = self.reason_code
+        if self.variety.codes:
+            out["director_adjustments"] = list(self.variety.codes)
         return out
 
 
