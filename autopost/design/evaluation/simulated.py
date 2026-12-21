@@ -7,7 +7,7 @@ own JSON), picks a design from the catalogue in it, and returns a response objec
 can: truncation, refusal, missing usage, malformed reply, HTTP 400/429/529, a timeout. Token counts are an estimate from
 the request size and carry no information about the real API.
 
-`AuditedSDK` wraps any SDK object (a simulated one now, a real one only in a later approved phase) and checks every
+`AuditedSDK` wraps any SDK object (the simulated one, or the real one built by live.py) and checks every
 request against the production parameters BEFORE it is passed on: a request that differs is not sent and is recorded as
 a violation, so no setting can drift silently (model, effort, max_tokens, timeout, retries, extra fields).
 """
@@ -130,6 +130,7 @@ class AuditedSDK:
         self.violations: list[str] = []
         self.audited = 0
         self._scoped_ok = False
+        self._scoped: object | None = None  # what inner.with_options returned: a real client returns a COPY with the options
         self.messages = SimpleNamespace(create=self._create)
 
     def _fail(self, text: str):
@@ -137,7 +138,7 @@ class AuditedSDK:
         raise ConfigurationDrift(text)
 
     def with_options(self, **kw):
-        self._scoped_ok = False
+        self._scoped_ok, self._scoped = False, None
         if set(kw) != {"max_retries", "timeout"}:
             self._fail(f"options {sorted(kw)} are not exactly max_retries and timeout")
         if kw["max_retries"] != 0 or isinstance(kw["max_retries"], bool):
@@ -146,8 +147,12 @@ class AuditedSDK:
         limit = getattr(timeout, "read", timeout)
         if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not 0 < limit <= self.timeout_seconds:
             self._fail("the request timeout is missing or above the approved limit")
-        self.inner.with_options(**kw)
-        self._scoped_ok = True
+        scoped = self.inner.with_options(**kw)
+        scoped = self.inner if scoped is None else scoped  # a stand-in that scopes itself in place returns nothing
+        retries = getattr(scoped, "max_retries", 0)  # a real client reports what it will actually do
+        if isinstance(retries, bool) or retries != 0:
+            self._fail("the scoped client would retry: its max_retries is not 0")
+        self._scoped, self._scoped_ok = scoped, True
         return self
 
     def _create(self, **kw):
@@ -169,6 +174,6 @@ class AuditedSDK:
         if not (isinstance(msgs, list) and len(msgs) == 1 and set(msgs[0]) == {"role", "content"}
                 and msgs[0]["role"] == "user"):
             self._fail("messages must be exactly one user message")
-        self._scoped_ok = False  # the options apply to one request
+        scoped, self._scoped, self._scoped_ok = self._scoped, None, False  # the options apply to one request
         self.audited += 1
-        return self.inner.messages.create(**kw)
+        return scoped.messages.create(**kw)  # the SCOPED client: a real SDK's with_options returns a copy

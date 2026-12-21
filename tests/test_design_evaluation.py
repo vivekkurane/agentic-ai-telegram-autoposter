@@ -359,8 +359,10 @@ class SimulatedSDKTests(unittest.TestCase):
             SIM.SimulatedSDK({1: "explode"})
 
     def test_the_harness_has_no_real_client_path(self):
+        # P1.3-1b-2c-3: live.py is the ONE module that may build a real client and read a key (the dedicated evaluation
+        # key); tests/test_design_evaluation_live.py pins what it may do. Every other module stays fully offline.
         for name in sorted(os.listdir(PKG)):
-            if name.endswith(".py"):
+            if name.endswith(".py") and name != "live.py":
                 src = open(os.path.join(PKG, name), encoding="utf-8").read()
                 self.assertNotIn("anthropic.Anthropic(", src, name)
                 self.assertNotIn("AsyncAnthropic", src, name)

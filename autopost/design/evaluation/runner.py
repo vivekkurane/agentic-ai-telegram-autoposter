@@ -235,11 +235,12 @@ class Experiment:
     """Arm B against an injected SDK object. One instance per command; state lives in the folder (ledger + results)."""
 
     def __init__(self, folder: str, sdk: object, *, effort: str = "low", mode: str = "simulated",
-                 topics: Sequence[Topic] = TOPICS, handle: str = B.TELEGRAM_HANDLE, env_overrides: Mapping | None = None):
+                 topics: Sequence[Topic] = TOPICS, handle: str = B.TELEGRAM_HANDLE, env_overrides: Mapping | None = None,
+                 shared: object | None = None):
         if effort not in EFFORTS:
             raise StageRefused("bad_effort", f"effort must be one of {EFFORTS}")
         self.folder, self.topics, self.handle, self.effort, self.mode = folder, list(topics), handle, effort, mode
-        self.ledger = ExperimentLedger.open(folder, mode=mode)
+        self.ledger = ExperimentLedger.open(folder, mode=mode, shared=shared)  # shared: the live experiment-wide budget
         self.audit = AuditedSDK(sdk, model=DEFAULT_MODEL, effort=effort, max_output_tokens=HARD_MAX_OUTPUT_TOKENS,
                                 timeout_seconds=HARD_MAX_TIMEOUT_SECONDS)
         # An explicit environment for the design step: the process environment is never read.

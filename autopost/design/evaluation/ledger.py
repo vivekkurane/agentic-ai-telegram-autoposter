@@ -14,6 +14,11 @@ Fail closed:
 * a halt (any stop rule) is stored and sticks until a person deletes the output folder; only the soft `review_required`
   pause can be lifted, with an explicit acknowledgement;
 * a ledger file that cannot be read or that is inconsistent is an error, never an empty ledger.
+
+For the LIVE evaluation a folder ledger is attached to the experiment-wide budget (`budget_store.BudgetStore`), which is the
+authority for the money spent, the in-flight reservation, the review pause, the halts that concern money or the account, and
+the pinned effort: a second output folder, or a deleted one, cannot reset them. The folder keeps its own stages, attempted
+topics and local halts, and mirrors the store's figures. Offline (simulated) ledgers are not attached and work as before.
 All arithmetic is decimal.Decimal.
 """
 from __future__ import annotations
@@ -90,6 +95,9 @@ class ExperimentLedger:
     halt: str = ""
     review_acknowledged: bool = False
     calls: int = 0
+    experiment_id: str = ""  # set only for a ledger attached to the experiment-wide budget
+    effort: str = ""  # the pinned effort (mirrors the store); empty for an offline ledger
+    shared: object | None = field(default=None, repr=False, compare=False)  # the BudgetStore, never saved
 
     def __post_init__(self):
         if not (isinstance(self.ceiling, Decimal) and Decimal(0) < self.ceiling <= EXPERIMENT_CEILING):
@@ -97,10 +105,13 @@ class ExperimentLedger:
 
     # -- persistence
     @classmethod
-    def open(cls, folder: str, *, mode: str = "simulated") -> "ExperimentLedger":
+    def open(cls, folder: str, *, mode: str = "simulated", shared: object | None = None) -> "ExperimentLedger":
         path = os.path.join(folder, LEDGER_FILE)
         if not os.path.exists(path):
-            return cls(path, mode)
+            ledger = cls(path, mode)
+            if shared is not None:
+                ledger._attach(shared, persisted_spent=Decimal(0))
+            return ledger
         try:
             with open(path, encoding="utf-8") as fh:
                 raw = json.load(fh)
@@ -108,7 +119,8 @@ class ExperimentLedger:
                 raise ValueError("schema")
             ledger = cls(path, str(raw["mode"]), Decimal(raw["ceiling"]), Decimal(raw["review_at"]),
                          Decimal(raw["spent"]), dict(raw["pending"]), dict(raw["topics"]), dict(raw["stages"]),
-                         str(raw["halt"]), bool(raw["review_acknowledged"]), int(raw["calls"]))
+                         str(raw["halt"]), bool(raw["review_acknowledged"]), int(raw["calls"]),
+                         str(raw.get("experiment_id", "")), str(raw.get("effort", "")))
             if not ledger.spent.is_finite() or ledger.spent < 0:
                 raise ValueError("spent")
         except (OSError, ValueError, KeyError, TypeError, InvalidOperation) as exc:
@@ -116,20 +128,64 @@ class ExperimentLedger:
                                                    "nothing runs until it is fixed or the folder is removed") from None
         if ledger.mode != mode:
             raise LedgerError("mode_mismatch", f"this folder holds a {ledger.mode!r} ledger, not {mode!r}")
+        persisted_spent = ledger.spent
         if ledger.pending:  # the process died with a call in flight: it may have been billed, so charge the worst case
             for topic_id, amount in list(ledger.pending.items()):
-                ledger.spent += Decimal(amount)
+                if shared is None:  # an attached ledger does not charge: the store's own pending entry was charged at its open
+                    ledger.spent += Decimal(amount)
                 ledger.topics[topic_id] = {"outcome": "interrupted", "cost": amount, "reservation": amount}
             ledger.pending.clear()
             ledger.halt = ledger.halt or "interrupted_call"
             ledger.save()
+        if shared is not None:
+            ledger._attach(shared, persisted_spent=persisted_spent)
         return ledger
+
+    # -- the experiment-wide budget
+    def _attach(self, shared: object, *, persisted_spent: Decimal) -> None:
+        """Tie this folder to the experiment-wide budget: refuse a folder that disagrees with it, then mirror it."""
+        state = shared.refresh()
+        if self.experiment_id and self.experiment_id != state.experiment_id:
+            raise LedgerError("budget_inconsistent", "this folder belongs to a different experiment budget than the one "
+                                                     "on file (was the budget file replaced?); nothing runs")
+        if persisted_spent > state.spent:
+            raise LedgerError("budget_inconsistent", "this folder has spent more than the experiment budget on file "
+                                                     "records (was the budget file restored from an older copy?); "
+                                                     "nothing runs")
+        if self.effort and state.effort and self.effort != state.effort:
+            raise LedgerError("budget_inconsistent", "this folder was run at a different effort than the one pinned for "
+                                                     "the experiment; nothing runs")
+        self.shared = shared
+        self.experiment_id = state.experiment_id
+        if self.halt and self.halt != REVIEW:  # a halt that concerns money follows the experiment (the store filters)
+            shared.stop(self.halt)
+        self._pull()
+        self.save()
+
+    def _pull(self) -> None:
+        """Mirror the experiment-wide figures (spent, review state, global halts, effort, limits) into this ledger."""
+        s = self.shared.refresh()
+        self.ceiling, self.review_at, self.spent = s.ceiling, s.review_at, s.spent
+        self.review_acknowledged = s.review_acknowledged
+        self.effort = s.effort or self.effort
+        if s.halt:
+            self.halt = self.halt or s.halt
+        elif self.halt == REVIEW:  # the pause was acknowledged from another folder
+            self.halt = ""
+
+    def pin_effort(self, effort: str) -> None:
+        """First live execution: record the effort for the whole experiment; any other effort later is refused."""
+        self.shared.pin_effort(effort)
+        self.effort = effort
+        self.save()
 
     def save(self) -> None:
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         data = {"schema": SCHEMA, "mode": self.mode, "ceiling": str(self.ceiling), "review_at": str(self.review_at),
                 "spent": str(self.spent), "pending": self.pending, "topics": self.topics, "stages": self.stages,
                 "halt": self.halt, "review_acknowledged": self.review_acknowledged, "calls": self.calls}
+        if self.experiment_id:  # offline ledgers keep exactly the file they always had
+            data["experiment_id"], data["effort"] = self.experiment_id, self.effort
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
             json.dump(data, fh, indent=2, sort_keys=True)
@@ -147,6 +203,8 @@ class ExperimentLedger:
 
     def authorize(self, topic_id: str, amount: Decimal) -> None:
         """Hold `amount` (the call's worst case) for `topic_id`, or raise LedgerError. Written to disk first."""
+        if self.shared is not None:
+            self._pull()
         if self.halt and not (self.halt == REVIEW and self.review_acknowledged):
             raise LedgerError(self.halt, f"the experiment is halted ({self.halt})")
         if topic_id in self.topics or topic_id in self.pending:
@@ -158,11 +216,15 @@ class ExperimentLedger:
         if self.spent + self.outstanding + amount > self.ceiling:
             raise LedgerError("experiment_ceiling", f"worst case ${format_usd(amount)} does not fit under "
                                                     f"${format_usd(self.ceiling)} (spent ${format_usd(self.spent)})")
+        if self.shared is not None:
+            self.shared.reserve(topic_id, amount)  # the experiment-wide reservation is on disk before this folder's
         self.pending[topic_id] = str(amount)
         self.save()
 
     def release_unsent(self, topic_id: str, outcome: str) -> None:
         """The request was refused before it was sent (nothing spent). The topic still counts as attempted."""
+        if self.shared is not None:
+            self.shared.release(topic_id)
         amount = self.pending.pop(topic_id)
         self.topics[topic_id] = {"outcome": outcome, "cost": "0", "reservation": amount}
         self.save()
@@ -175,22 +237,32 @@ class ExperimentLedger:
         if not isinstance(cost, Decimal) or not cost.is_finite() or cost < 0:
             cost = Decimal(self.pending[topic_id])  # an unusable figure is charged at the full reservation
         amount = self.pending.pop(topic_id)
-        self.spent += cost
         self.calls += 1
         self.topics[topic_id] = {"outcome": outcome, "cost": str(cost), "reservation": amount}
-        if self.spent >= self.review_at and not self.review_acknowledged and not self.halt:
-            self.halt = REVIEW
+        if self.shared is not None:
+            self.shared.settle(topic_id, cost)  # the store is settled first: a crash between the two leaves this folder behind
+            self._pull()  # spent, and the review pause if this call crossed the line
+        else:
+            self.spent += cost
+            if self.spent >= self.review_at and not self.review_acknowledged and not self.halt:
+                self.halt = REVIEW
         self.save()
 
     # -- stops
     def stop(self, code: str) -> None:
         """Halt the experiment (sticky). The first reason stays."""
         self.halt = self.halt or code
+        if self.shared is not None:
+            self.shared.stop(code)
         self.save()
 
     def acknowledge_review(self) -> None:
+        if self.shared is not None:
+            self._pull()
         if self.halt != REVIEW:
             raise LedgerError("nothing_to_acknowledge", "the experiment is not paused for review")
+        if self.shared is not None:
+            self.shared.acknowledge_review()
         self.review_acknowledged = True
         self.halt = ""
         self.save()
