@@ -6,7 +6,9 @@ one stage against the real API (see "The live evaluation" below). The live comma
 needs its own approval and a dedicated key.
 
 Code: `autopost/design/evaluation/`. Tests: `tests/test_design_evaluation.py` (offline) and
-`tests/test_design_evaluation_live.py` (the live runner, with fake SDK objects only). Nothing in `main.py`, the workflows, the
+`tests/test_design_evaluation_live.py`, `tests/test_design_evaluation_budget.py` and `tests/test_design_evaluation_lock.py` (the
+live runner, with fake SDK objects, the real SDK over a mock HTTP transport, and real separate processes for the lock; never
+a real request). Nothing in `main.py`, the workflows, the
 Worker or the approval/publishing code imports or calls it.
 
 ## Safety boundaries (enforced in code, tested)
@@ -33,6 +35,7 @@ python -m autopost.design.evaluation baseline [--out DIR]
 python -m autopost.design.evaluation simulate [--out DIR] [--stage smoke|pilot|main|all] [--scenario KIND] [--script 3=truncated,7=refusal] [--acknowledge-review]
 python -m autopost.design.evaluation packet   [--out DIR] [--seed N]
 python -m autopost.design.evaluation analyze  [--out DIR] --scores score_sheet.csv
+python -m autopost.design.evaluation live-init
 python -m autopost.design.evaluation live-check
 python -m autopost.design.evaluation live --stage smoke|pilot|main --confirm-spend [--out DIR] [--effort low|medium|high] [--acknowledge-review]
 ```
@@ -113,7 +116,8 @@ Everything else is unchanged: `AuditedSDK`, the write-ahead ledger (mode `live`)
 pause, the stage gates and the stop rules.
 
 **Prerequisites (the user's, not the code's):** a funded Anthropic workspace with its own spend limit (about $2) and a dedicated
-key in it; Python 3.12; the arm-A baseline present in the output folder (`baseline --out DIR` first). The key is supplied only
+key in it; Python 3.12; the arm-A baseline present in the output folder (`baseline --out DIR` first); and the experiment budget
+file, created once with `live-init`. The key is supplied only
 in your own terminal, for that command, as `ANTHROPIC_EVAL_API_KEY`. It is never a command-line option, never written to a
 file and never read from `.env`.
 
@@ -123,6 +127,9 @@ file and never read from `.env`.
 | One host | The stage runs inside `NetworkGuard(("api.anthropic.com",))`. A name lookup of any other host, a connection to any other host, and a connection to any address that the allowed host did not resolve to, raise. The client has an explicit base URL, and the command refuses to start when `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_LOG`, `ANTHROPIC_API_URL` or a proxy variable is set (names are shown, values never are). |
 | No retries | The client is built with `max_retries=0` and a 30 s timeout (5 s connect), and `AuditedSDK` also sets `with_options(max_retries=0, timeout=...)`. It now sends the request through the client copy that `with_options` returns (the SDK returns a copy; the old code called the original) and refuses a copy whose `max_retries` is not 0. A topic that was attempted is never sent again. |
 | Budget | $1.00 experiment ceiling and $0.60 review pause (neither can be changed from the command line or the environment); per run at most 4 calls, $0.15, 2,000 output and 8,000 input tokens; one call per draft. Each call's worst case is written to the ledger **before** the request; a process that dies in between is charged that worst case on the next open and the experiment halts. |
+| One budget for the whole experiment | The ceiling, the pause, the money spent, the call in flight, the halts that concern money or the account and the pinned effort live in **one file**, `preview/p13-1b2c-eval/_state/live_budget.json` (`budget_store.py`), not in an output folder. A different `--out`, or a deleted output folder or `ledger.json`, cannot reset them: every folder ledger is attached to the store, mirrors its figures and writes its reservation to the store first. The path is a constant (no option or variable moves it). The store is created only by `live-init` and is never recreated: a missing, unreadable, malformed or inconsistent file (including a folder that has spent more than the store records, or that belongs to a different experiment id) stops the command before a client is built (exit 2). `live-init` also refuses when live folder ledgers already exist, so a lost file cannot silently turn into "$0 spent". Authentication, permission, billing, rate-limit, missing-usage, unknown-outcome, over-cost, ceiling and interrupted-call halts apply to every folder; a failed stage gate or a truncation pattern stays in its folder (its money still counts). To start a NEW experiment, delete the file and the live folders by hand. |
+| One process at a time | `live-init`, every live stage (smoke, pilot, main) and `live-check` take an exclusive lock (`lock.py`, `_state/live_budget.lock`) **before** they read or change the budget and hold it until they return. If another process holds it the command fails at once (exit 2, `experiment_locked`, naming the holder's pid and command) having read and changed nothing; it never waits. The lock is an operating-system file lock (`msvcrt.locking` / `fcntl.flock`), so it is freed by the OS however the holder ends (return, exception, Ctrl-C, `kill`, crash): there is no stuck lock to clear by hand. The lock file is never deleted and never trusted: its pid/time/command text is shown in the error message only. A file left by a dead process holds no lock and is reused (the run says the earlier process did not end cleanly); a file that looks abandoned but whose lock is held is refused. What a dead holder left unfinished is handled by the budget: a call in flight is charged in full and halts the experiment (`interrupted_call`). Keep `preview/` on a local disk (an OS lock on a network share may not be honoured by other machines). Offline commands never take it. |
+| One effort | The first live execution pins `--effort` in the store (and mirrors it in the folder ledger). Every later stage, in any folder, must use the same effort; a different `--effort` is refused (exit 2) before a client is built, and leaving `--effort` out continues at the pinned one (the default is `low`). |
 | Sticky halts | Authentication, permission, billing and rate-limit errors, a rejected first request, missing usage, configuration drift and an interrupted call halt the experiment for good; delete the output folder to start over. A halted folder never sends again, whatever flags are passed. |
 | Explicit and staged | `--confirm-spend` is required, `--stage` is one of smoke, pilot, main (never "all"), and each stage needs the previous one to have passed. The stage's worst-case cost and the ledger's spent/remaining are printed before any call. |
 | No leak | Every printed line is scrubbed of the key and of key-shaped text; an unexpected error prints only its type; after each stage the output folder is scanned for the key (file names only are reported, exit 5). |
@@ -131,7 +138,7 @@ file and never read from `.env`.
 Exit codes: 0 stage passed, 1 stage failed or paused, 2 refused (halted, order, mode mismatch, no baseline), 3 unsafe or missing
 configuration, 4 unexpected error, 5 the key was found in the output.
 
-Procedure (each step only after approval): `live-check`, then `live --stage smoke --confirm-spend`, review the output and
+Procedure (each step only after approval): `live-init` (once), `live-check`, then `live --stage smoke --confirm-spend`, review the output and
 `results.jsonl`, then `pilot`, review, then `main`. If the experiment pauses at $0.60 review the spend, then rerun the same stage
 with `--acknowledge-review`. Known unknowns that only a real request can settle: whether `effort` and `format` combine in one
 `output_config`, real token counts against the input bound, truncation at effort `low` (the official guidance warns about it with

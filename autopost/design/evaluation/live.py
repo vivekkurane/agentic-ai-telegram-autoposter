@@ -14,6 +14,13 @@ about the experiment changes; only the object passed in does. This module adds t
   approved parameters, and which sends it through the client COPY that `with_options(max_retries=0, timeout=...)` returns
   (a real SDK's `with_options` returns a new client, it does not change the old one). The client itself is also built with
   `max_retries=0` and the 30 s timeout, so there is no second path to a retry.
+* **One budget for the whole experiment.** The $1.00 ceiling, the $0.60 pause, the money spent, the reservation in flight and
+  the pinned effort live in ONE file (`budget_store.py`, created once by `live-init`), not in the output folder. Another
+  `--out`, or a deleted folder, cannot reset them; a missing, corrupt or inconsistent file stops the command. The first
+  live execution pins the effort; every later stage must use the same one.
+* **One process at a time.** `live-init`, every stage and `live-check` take an exclusive operating-system lock
+  (`lock.py`, next to the budget file) BEFORE they read or change the budget, and keep it until they return. A second process
+  fails at once with `experiment_locked`; the lock is freed by the OS however the holder ends, so it cannot be left stuck.
 * **Explicit, one stage at a time.** `--confirm-spend` is required, `--stage` is one of smoke, pilot or main (never "all"),
   and the stage gates of the experiment decide whether the next stage may start. The stage's worst-case cost and the
   ledger's spent / remaining are printed BEFORE any call is made.
@@ -35,7 +42,9 @@ from typing import Callable, Mapping
 from ... import brand as B
 from ..budget import format_usd
 from . import EXPERIMENT_CEILING, SOFT_REVIEW_AT, guard, records, runner
+from .budget_store import STORE_FILE, BudgetStore
 from .ledger import LedgerError
+from .lock import ExperimentLock
 
 EVAL_KEY_VAR = "ANTHROPIC_EVAL_API_KEY"
 ALLOWED_HOSTS = ("api.anthropic.com",)
@@ -43,6 +52,10 @@ API_BASE_URL = "https://api.anthropic.com"
 LIVE_MODE = "live"  # the ledger mode: a live ledger is never continued by a simulated run, nor the other way round
 DEFAULT_OUT = os.path.join(B.ROOT, "preview", "p13-1b2c-eval", "live")
 LIVE_STAGES = runner.STAGES  # smoke, pilot, main: one at a time
+DEFAULT_EFFORT = "low"
+# The experiment-wide budget file lives here. It is a constant on purpose: no option or variable can move it, because
+# moving it would reset the budget.
+STATE_DIR = os.path.join(B.ROOT, "preview", "p13-1b2c-eval", "_state")
 
 # Variables that could send the request somewhere else, add a second credential, or log headers. Only their PRESENCE is
 # checked (names are printed, values never are).
@@ -135,6 +148,16 @@ def leak_scan(folder: str, key: str) -> list[str]:
     return hits
 
 
+def _scan(out: str, state: str, key: str) -> list[str]:
+    """Leak scan over the output folder and the budget folder (file names only)."""
+    return leak_scan(out, key) + [os.path.join("(budget)", h) for h in leak_scan(state, key)]
+
+
+def _overlap(a: str, b: str) -> bool:
+    x, y = (os.path.normcase(os.path.abspath(p)) for p in (a, b))
+    return x == y or x.startswith(y + os.sep) or y.startswith(x + os.sep)
+
+
 def _call_lines(folder: str, stage: str, topics=runner.TOPICS) -> list[str]:
     topics = {t.id for t in runner.stage_topics(stage, topics)}
     lines = []
@@ -148,9 +171,10 @@ def _call_lines(folder: str, stage: str, topics=runner.TOPICS) -> list[str]:
 # ----- The command ----------------------------------------------------------------------------------------------------
 
 def run(args, out: str, env: Mapping[str, str], *, client_factory: Callable | None = None,
-        say: Callable[[str], None] = print, topics=runner.TOPICS) -> int:
+        say: Callable[[str], None] = print, topics=runner.TOPICS, state_dir: str | None = None) -> int:
     """`live --stage S`: one stage of the real evaluation. Returns an exit code (see EXIT_*). Never raises for a refusal."""
     key = ""
+    lock: ExperimentLock | None = None
 
     def tell(text: str = "") -> None:
         say(scrub(text, key).encode("ascii", "replace").decode("ascii"))
@@ -162,15 +186,28 @@ def run(args, out: str, env: Mapping[str, str], *, client_factory: Callable | No
             raise LiveConfigError("bad_stage", f"stage must be one of {LIVE_STAGES} (one at a time)")
         check_live_environment(env)
         key = read_eval_key(env)
+        state = guard.safe_output_dir(state_dir or STATE_DIR)
+        if _overlap(out, state):
+            raise LiveConfigError("bad_output", "the output folder must not be, contain or sit inside the budget folder")
+        lock = ExperimentLock(state, f"live stage {args.stage}")
+        lock.acquire()  # before the budget is read: a second process stops here, having read and changed nothing
+        if lock.previous:
+            tell("note: the experiment lock was left by an earlier process that did not end cleanly; the operating system "
+                 "freed it. Any call it had in flight is charged in full and halts the experiment when the budget opens.")
+        store = BudgetStore.open(state)  # missing, corrupt or inconsistent: LedgerError, before anything is built or sent
+        effort = getattr(args, "effort", None) or store.state.effort or DEFAULT_EFFORT
+        store.require_effort(effort)
         client = build_client(key, client_factory)
-        exp = runner.Experiment(out, client, effort=args.effort, mode=LIVE_MODE, topics=topics)
+        exp = runner.Experiment(out, client, effort=effort, mode=LIVE_MODE, topics=topics, shared=store)
         if args.acknowledge_review:
             exp.ledger.acknowledge_review()
-        count, worst = stage_worst_case(args.stage, args.effort, topics)
+        count, worst = stage_worst_case(args.stage, effort, topics)
         led = exp.ledger
         tell(f"LIVE stage {args.stage}: up to {count} call(s), worst case ${format_usd(worst)}; experiment spent "
-             f"${format_usd(led.spent)} of ${format_usd(EXPERIMENT_CEILING)} (remaining ${format_usd(led.remaining)}); "
-             f"review pause at ${format_usd(SOFT_REVIEW_AT)}; host {ALLOWED_HOSTS[0]} only")
+             f"${format_usd(led.spent)} of ${format_usd(EXPERIMENT_CEILING)} across all folders (remaining "
+             f"${format_usd(led.remaining)}); review pause at ${format_usd(SOFT_REVIEW_AT)}; effort {effort}; "
+             f"host {ALLOWED_HOSTS[0]} only")
+        led.pin_effort(effort)
         with guard.NetworkGuard(ALLOWED_HOSTS):
             result = exp.run_stage(args.stage)
         for line in _call_lines(out, args.stage, topics):
@@ -179,7 +216,7 @@ def run(args, out: str, env: Mapping[str, str], *, client_factory: Callable | No
              f"of ${format_usd(EXPERIMENT_CEILING)}, halt={result.get('halt') or '-'})")
         for issue in result.get("gate_issues", []):
             tell(f"  gate: {issue}")
-        hits = leak_scan(out, key)
+        hits = _scan(out, state, key)
         if hits:
             tell("SECURITY: the key was found in the output folder (file names only): " + ", ".join(hits)
                  + ". Delete the folder, rotate the key.")
@@ -189,7 +226,7 @@ def run(args, out: str, env: Mapping[str, str], *, client_factory: Callable | No
         tell(f"refusing to run ({exc.code}): {exc}")
         return EXIT_UNSAFE
     except (runner.StageRefused, LedgerError) as exc:
-        tell(f"refused: {exc}")
+        tell(f"refused ({exc.code}): {exc}")
         return EXIT_REFUSED
     except guard.UnsafeEnvironment as exc:
         tell(str(exc))
@@ -197,19 +234,62 @@ def run(args, out: str, env: Mapping[str, str], *, client_factory: Callable | No
     except Exception as exc:  # anything else: the type only, never the message (it could quote a header or a key)
         tell(f"stopped by an unexpected {type(exc).__name__}; the ledger keeps any call that was in flight as charged "
              "in full and the experiment stays halted. Nothing is retried.")
+        if key:  # what the failed stage left behind is scanned too
+            try:
+                leaked = _scan(out, state_dir or STATE_DIR, key)
+            except Exception:
+                leaked = []
+            if leaked:
+                tell("SECURITY: the key was found in the output folder (file names only): " + ", ".join(leaked)
+                     + ". Delete the folder, rotate the key.")
+                return EXIT_LEAK
         return EXIT_UNEXPECTED
+    finally:
+        if lock is not None:
+            lock.release()  # on every way out: return, refusal, exception, KeyboardInterrupt
 
 
-def check(env: Mapping[str, str], *, say: Callable[[str], None] = print) -> int:
+def check(env: Mapping[str, str], *, say: Callable[[str], None] = print, state_dir: str | None = None) -> int:
     """`live-check`: is a live run possible from this terminal? Nothing is sent and nothing is written."""
     key = ""
     try:
         check_live_environment(env)
         key = read_eval_key(env)
+        folder = guard.safe_output_dir(state_dir or STATE_DIR)
+        with ExperimentLock(folder, "live-check", write_info=False):  # read-only: it leaves no owner information
+            state = BudgetStore.inspect(folder)
     except LiveConfigError as exc:
         say(scrub(f"live evaluation is NOT ready ({exc.code}): {exc}", key))
         return EXIT_UNSAFE
+    except LedgerError as exc:
+        say(scrub(f"live evaluation is NOT ready ({exc.code}): {exc}", key))
+        return EXIT_REFUSED
+    except guard.UnsafeEnvironment as exc:
+        say(scrub(str(exc), key))
+        return EXIT_UNSAFE
     say(f"live evaluation is ready: {EVAL_KEY_VAR} is set and has the expected shape (not shown); only "
-        f"{ALLOWED_HOSTS[0]} will be reachable; ceiling ${format_usd(EXPERIMENT_CEILING)}, pause at "
-        f"${format_usd(SOFT_REVIEW_AT)}; nothing was sent.")
+        f"{ALLOWED_HOSTS[0]} will be reachable; experiment budget: spent ${format_usd(state.spent)} of "
+        f"${format_usd(state.ceiling)} (remaining ${format_usd(state.remaining)}), pause at ${format_usd(state.review_at)}, "
+        f"effort {state.effort or 'not pinned yet'}, halt {state.halt or '-'}"
+        + (", a call was in flight (it will be charged in full and halt the experiment when the next stage opens)"
+           if state.pending else "") + "; nothing was sent.")
+    return EXIT_OK
+
+
+def init(*, say: Callable[[str], None] = print, state_dir: str | None = None) -> int:
+    """`live-init`: create the experiment-wide budget file, once. Sends nothing and needs no key."""
+    try:
+        folder = guard.safe_output_dir(state_dir or STATE_DIR)
+        with ExperimentLock(folder, "live-init"):
+            store = BudgetStore.create(folder)
+    except LedgerError as exc:
+        say(scrub(f"refused ({exc.code}): {exc}"))
+        return EXIT_REFUSED
+    except guard.UnsafeEnvironment as exc:
+        say(scrub(str(exc)))
+        return EXIT_UNSAFE
+    s = store.state
+    say(f"experiment budget created ({STORE_FILE}, id {s.experiment_id[:8]}): ceiling ${format_usd(s.ceiling)} across all "
+        f"output folders, review pause ${format_usd(s.review_at)}; nothing was sent. The file is never recreated "
+        "automatically: do not delete it unless you are starting a NEW experiment.")
     return EXIT_OK

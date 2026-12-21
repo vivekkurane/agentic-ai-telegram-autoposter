@@ -13,8 +13,10 @@ import json
 import logging
 import os
 import re
+import shutil
 import socket
 import tempfile
+import threading
 import unittest
 from decimal import Decimal
 from types import SimpleNamespace
@@ -24,7 +26,8 @@ import anthropic
 import httpx2
 
 from autopost.design import budget as BG
-from autopost.design.evaluation import (EXPERIMENT_CEILING, SOFT_REVIEW_AT, cli, guard, ledger as L, live, records,
+from autopost.design import anthropic_client as AC
+from autopost.design.evaluation import (EXPERIMENT_CEILING, SOFT_REVIEW_AT, budget_store as BS, cli, guard, ledger as L, live, records,
                                         runner, simulated as SIM)
 from tests.test_design_evaluation import SAFE_ENV, SIX, BaselineFixture, no_network
 
@@ -147,6 +150,12 @@ def all_text(folder: str) -> str:
 # ----- The key and the environment -----------------------------------------------------------------------------------
 
 class KeyTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="evalkey-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.state = os.path.join(self.tmp, "_state")
+        BS.BudgetStore.create(self.state)
+
     def test_a_missing_or_blank_key_is_refused(self):
         for env in ({}, {"ANTHROPIC_EVAL_API_KEY": ""}, {"ANTHROPIC_EVAL_API_KEY": "   "}, {"ANTHROPIC_EVAL_API_KEY": None}):
             with self.assertRaises(live.LiveConfigError) as cm:
@@ -200,15 +209,16 @@ class KeyTests(unittest.TestCase):
 
     def test_live_check_reports_readiness_without_the_key(self):
         lines = []
-        self.assertEqual(live.check(GOOD_ENV, say=lines.append), live.EXIT_OK)
+        self.assertEqual(live.check(GOOD_ENV, say=lines.append, state_dir=self.state), live.EXIT_OK)
         text = "\n".join(lines)
         self.assertIn("ready", text)
         self.assertIn("api.anthropic.com", text)
         self.assertNotIn(EVAL_KEY, text)
         lines.clear()
-        self.assertEqual(live.check({}, say=lines.append), live.EXIT_UNSAFE)
+        self.assertEqual(live.check({}, say=lines.append, state_dir=self.state), live.EXIT_UNSAFE)
         self.assertIn("NOT ready", lines[0])
-        self.assertEqual(live.check({**GOOD_ENV, "HTTPS_PROXY": "p"}, say=lines.append), live.EXIT_UNSAFE)
+        self.assertEqual(live.check({**GOOD_ENV, "HTTPS_PROXY": "p"}, say=lines.append, state_dir=self.state),
+                         live.EXIT_UNSAFE)
 
 
 # ----- The real client object (inspected, never used) ----------------------------------------------------------------
@@ -338,11 +348,38 @@ class LiveBase(BaselineFixture):
         self.out = self.folder()
         self.lines: list[str] = []
         self.factory = Factory()
+        self.state = os.path.join(self.tmp, "_state")  # the experiment-wide budget, outside every output folder
+        patcher = mock.patch.object(live, "STATE_DIR", self.state)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.store = BS.BudgetStore.create(self.state)
 
     def run_live(self, stage="smoke", *, env=None, factory=None, topics=SIX, folder=None, **kw):
         self.factory = factory or self.factory
         return live.run(args(stage=stage, **kw), folder or self.out, GOOD_ENV if env is None else env,
                         client_factory=self.factory, say=self.lines.append, topics=topics)
+
+    def budget(self) -> BS.StoreState:
+        """The experiment-wide budget as it is on disk now."""
+        return BS.BudgetStore.inspect(self.state)
+
+    def store_path(self) -> str:
+        return os.path.join(self.state, BS.STORE_FILE)
+
+    def edit_store(self, **changes) -> None:
+        with open(self.store_path(), encoding="utf-8") as fh:
+            raw = json.load(fh)
+        raw.update(changes)
+        with open(self.store_path(), "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(raw, fh)
+
+    def reset_budget(self) -> None:
+        """A brand-new experiment budget (for tests that run several unrelated scenarios in turn)."""
+        BS._write(self.store_path(), BS.StoreState(os.urandom(16).hex()))
+
+    def fresh_folder(self) -> str:
+        """A new output folder holding only the arm-A baseline (what `baseline --out` makes)."""
+        return self.folder()
 
     def text(self) -> str:
         return "\n".join(self.lines)
@@ -350,11 +387,17 @@ class LiveBase(BaselineFixture):
     def ledger(self, folder=None) -> L.ExperimentLedger:
         return L.ExperimentLedger.open(folder or self.out, mode="live")
 
-    def seed(self, **fields):
-        led = L.ExperimentLedger.open(self.out, mode=live.LIVE_MODE)
-        for name, value in fields.items():
-            setattr(led, name, value)
-        led.save()
+    def seed(self, *, spent=None, stages=None, folder=None, **store_fields):
+        """Put the experiment-wide budget (and this folder's ledger) into a given state, as earlier runs would have."""
+        if spent is not None or store_fields:
+            changes = {name: str(value) if isinstance(value, Decimal) else value for name, value in store_fields.items()}
+            if spent is not None:
+                changes["spent"] = str(spent)
+            self.edit_store(**changes)
+        led = L.ExperimentLedger.open(folder or self.out, mode=live.LIVE_MODE, shared=BS.BudgetStore.open(self.state))
+        if stages:
+            led.stages.update(stages)
+            led.save()
         return led
 
 
@@ -565,6 +608,7 @@ class FailureTests(LiveBase):
         for halt, make in cases:
             with self.subTest(halt=halt):
                 out = self.folder()
+                self.reset_budget()
                 self.lines.clear()
                 factory = Factory(RaisingClient, error_factory=make)
                 self.assertEqual(self.run_live("smoke", folder=out, factory=factory), live.EXIT_NOT_PASSED)
@@ -587,6 +631,7 @@ class FailureTests(LiveBase):
         self.assertEqual(self.ledger().halt, "api_billing")
         factory = Factory(script={1: "rate_limited"})
         out = self.folder()
+        self.reset_budget()
         self.run_live("smoke", folder=out, factory=factory)
         self.assertEqual(self.ledger(out).halt, "api_rate_limited")
 
@@ -772,7 +817,7 @@ class CliLiveTests(LiveBase):
                 with mock.patch("sys.stderr", io.StringIO()):
                     parser.parse_args(argv)
         ns = parser.parse_args(["live", "--stage", "pilot", "--confirm-spend"])
-        self.assertEqual((ns.stage, ns.effort, ns.confirm_spend, ns.acknowledge_review), ("pilot", "low", True, False))
+        self.assertEqual((ns.stage, ns.effort, ns.confirm_spend, ns.acknowledge_review), ("pilot", None, True, False))
 
     def test_the_unconfirmed_command_refuses_before_any_client_exists(self):
         with mock.patch.object(live, "build_client", side_effect=AssertionError("a client was built")):
@@ -808,11 +853,15 @@ class CliLiveTests(LiveBase):
 
     def test_live_check_sends_and_writes_nothing(self):
         before = set(os.listdir(self.tmp))
+        stored = open(self.store_path(), "rb").read()
         code, out = self.run_cli("live-check")
         self.assertEqual(code, 0)
         self.assertIn("ready", out)
+        self.assertIn("spent $0.000000 of $1.000000", out)
         self.assertNotIn(EVAL_KEY, out)
         self.assertEqual(set(os.listdir(self.tmp)), before)
+        with open(self.store_path(), "rb") as fh:
+            self.assertEqual(fh.read(), stored)
         code, out = self.run_cli("live-check", env={})
         self.assertEqual(code, live.EXIT_UNSAFE)
         code, out = self.run_cli("live-check", env={**GOOD_ENV, "TELEGRAM_BOT_TOKEN": "1"})
