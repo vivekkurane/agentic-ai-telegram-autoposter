@@ -1406,5 +1406,55 @@
       ]
     },
     "image_source": "svg"
+  },
+  {
+    "date": "2026-12-21",
+    "slot": "mid",
+    "pillar": "research",
+    "headline": "SafeServe: Catching Prompt Injection Inside the Model",
+    "urls": [
+      "https://arxiv.org/abs/2612.25579"
+    ],
+    "status": "published",
+    "message_id": 110,
+    "entry_id": "2026-12-21-1400-IST/50760681544/1/published",
+    "notes": [
+      "Agent Security Bench attack success fell from 82.5% to 6.3% (27B) and 43.1% to 5.0% (125B).",
+      "False blocks on authorized tasks stay within 1.4%, with benign latency within 1.05x.",
+      "Built on vLLM and BigRabbit; reuses 86% of KV blocks for 3.7x faster recovery."
+    ],
+    "try_it": "Read the paper's firewall design, then list which of your agent's tool inputs could carry untrusted text.",
+    "card": {
+      "title": "SafeServe: Guardrails Inside the Serving Engine",
+      "subtitle": "Read model activations, not just text, to stop indirect prompt injection.",
+      "points": [
+        {
+          "head": "Flag tool inputs",
+          "body": "Role-scoped probes run in static CUDA graphs and flag suspicious tool inputs at prefill.",
+          "icon": "filter_alt"
+        },
+        {
+          "head": "Trace action to source",
+          "body": "Decode-time attention links each pending action back to earlier flagged pages.",
+          "icon": "account_tree"
+        },
+        {
+          "head": "Re-verify in isolation",
+          "body": "A decode probe filters refusals; the same model rechecks flagged pages alone.",
+          "icon": "verified_user"
+        },
+        {
+          "head": "Replay from clean prefix",
+          "body": "On rejection, it replays from the longest clean prefix, reusing cached KV blocks.",
+          "icon": "sync"
+        }
+      ],
+      "code": [],
+      "highlight": [
+        "SafeServe",
+        "Guardrails"
+      ]
+    },
+    "image_source": "svg"
   }
 ]
