@@ -2,7 +2,7 @@
 
 For the spec's archetype it tries the chosen variant first, then smaller type, then without the optional extras
 (the flow strip first: it is decoration and its labels never shrink below the diagram minimum; then "Try it"),
-then the archetype's other variants. A card that passes with room to spare is rebuilt once at 1.12x. Each attempt is measured only (no drawing)
+then the archetype's other variants. A card that passes with room to spare is rebuilt larger (1.30x, 1.22x or 1.12x: the largest that passes). Each attempt is measured only (no drawing)
 until one passes every Scene check; that one is drawn and checked again as SVG and PNG. If nothing passes, LayoutError
 lists the last issues, and `render_any` moves on to other archetypes that suit the content.
 """
@@ -23,7 +23,8 @@ from .svgout import to_svg
 SCALES = (1.12, 1.0, 0.92, 0.85, 0.78, 0.72)
 START = {"display": 0, "balanced": 1, "compact": 2}
 MAX_BUILDS = 60  # measured layouts per archetype (each is a few ms; nothing is drawn until one passes)
-GROW_SPARE = 0.18  # a card whose content leaves more than this share of the page empty may be drawn larger
+GROW_SPARE = 0.12  # a card whose content leaves more than this share of the page empty may be drawn larger
+GROW_SCALES = (1.30, 1.22, 1.12)  # the sizes a short card may be drawn at, largest first (every one must pass every check)
 
 
 class LayoutError(RuntimeError):
@@ -77,20 +78,34 @@ def _optional_drawn(spec: DesignSpec, content: Content, drop: frozenset[str]) ->
     return out
 
 
+def _heads_wrap_more(base: Scene, bigger: Scene) -> bool:
+    """True when a heading (a column or step title) that fitted on one line now wraps: "Low (0 to / 0.3)" reads worse than
+    the smaller size it came from, so such a size is not used."""
+    before = {t.ref: len(t.lines) for t in base.texts() if t.role == "text:head"}
+    return any(len(t.lines) > before.get(t.ref, len(t.lines)) for t in bigger.texts() if t.role == "text:head")
+
+
 def _grow(scene, ctx, background, vspec, content, optional, prof, spec):
     """For a short card (the content left a lot of the page empty at the size it first fitted): the same layout at the
-    largest size (1.12), if that also fits and passes every Scene check. A card the author asked to be compact is
-    left alone. Returns (scene, issues, scale) or None."""
-    top = SCALES[0]
+    largest size in GROW_SCALES that fits and passes every Scene check, so the content fills the page instead of
+    leaving a band of empty space. A card the author asked to be compact is left alone. Returns (scene, issues, scale)
+    or None."""
     area = prof.content_bottom - prof.margin
-    if spec.scale == "compact" or ctx.scale >= top or scene.meta.get("spare", 0) <= GROW_SPARE * area:
+    if spec.scale == "compact" or scene.meta.get("spare", 0) <= GROW_SPARE * area:
         return None
-    try:
-        bigger = build(replace(ctx, scale=top), background)
-    except Misfit:
-        return None
-    issues = qa.check_scene(bigger, prof, content, optional=optional)
-    return None if qa.blocking(issues) else (bigger, issues, top)
+    for size in GROW_SCALES:
+        if size <= ctx.scale:
+            break
+        try:
+            bigger = build(replace(ctx, scale=size), background)
+        except Misfit:
+            continue
+        if _heads_wrap_more(scene, bigger):
+            continue
+        issues = qa.check_scene(bigger, prof, content, optional=optional)
+        if not qa.blocking(issues):
+            return bigger, issues, size
+    return None
 
 
 def render(spec: DesignSpec, content: Content, prof: Profile = TG_CARD, *, draw: bool = True) -> RenderResult:
@@ -121,7 +136,7 @@ def render(spec: DesignSpec, content: Content, prof: Profile = TG_CARD, *, draw:
                     last = issues
                     continue
                 grown = _grow(scene, ctx, background, vspec, content, optional, prof, spec)
-                if grown is not None:  # a short card: the same layout one size up filled the page better and passed
+                if grown is not None:  # a short card: the same layout drawn larger filled the page better and passed
                     scene, issues, scale = grown
                     attempts += 1
                 meta = {

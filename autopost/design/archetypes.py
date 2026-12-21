@@ -11,8 +11,8 @@ from .scene import Background, Scene
 
 TITLE_BASE = {"display": 72, "balanced": 64, "compact": 58}
 FLEX_CAP = 56  # the most a flexible gap may grow
-LEAD_SHARE = 0.6  # of the room left after that, the share given to the gap between header and body
-LEAD_CAP = 120  # and the most that gap may take in addition (at scale 1)
+LEAD_SHARE = 1.0  # 1.0 centres the body between the header and the footer (equal empty bands above and below); 0 = off
+LEAD_CAP = 400  # the most the gap between header and body may take in addition (at scale 1)
 
 
 def _body(ctx: Ctx) -> list[Section | Gap]:
@@ -75,9 +75,12 @@ def build(ctx: Ctx, background: Background) -> Scene:
     spare = bottom - top - used
     flex = [item for item in items if isinstance(item, Gap) and item.flex]
     grow = min(FLEX_CAP * ctx.scale, spare / len(flex)) if flex else 0.0
-    # A short card: after the ordinary gaps are as wide as they go, part of the room that is still left goes between
-    # the header and the body, so the body sits lower and the card reads as balanced rather than top-heavy.
-    lead_extra = min((spare - grow * len(flex)) * LEAD_SHARE, LEAD_CAP * ctx.scale) if flex else 0.0
+    # A short card: after the ordinary gaps are as wide as they go, the room that is still left is shared so the empty band
+    # between the header and the body equals the one between the body and the footer: the body is centred and the card
+    # reads as balanced, with no single large void.
+    lead_base = sum(item.h + grow for item in items if isinstance(item, Gap) and item.lead)
+    left_over = spare - grow * len(flex)
+    lead_extra = min(max(0.0, (left_over - lead_base) / 2) * LEAD_SHARE, LEAD_CAP * ctx.scale) if flex else 0.0
     scene = Scene(ctx.prof.width, ctx.prof.height, background)
     y = float(top)
     for item in items:
