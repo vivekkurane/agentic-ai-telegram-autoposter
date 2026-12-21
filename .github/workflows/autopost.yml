@@ -144,6 +144,12 @@ jobs:
           ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
           REQUIRE_APPROVAL: ${{ vars.REQUIRE_APPROVAL || 'true' }}
           APPROVAL_TIMEOUT_MIN: ${{ vars.APPROVAL_TIMEOUT_MIN || '60' }}
+          # AI Creative Director switches (docs/design-director.md). Both are OFF unless the repo variable is set to true
+          # (an unset variable becomes 'false'). DESIGN_ENGINE alone allows dry runs only; a live run also needs
+          # DESIGN_ENGINE_LIVE (a live run with only the first switch ignores it and logs DESIGN_IGNORED). To roll back,
+          # delete the variable or set it to false: it is read when the run starts. Every post still needs approval.
+          DESIGN_ENGINE: ${{ vars.DESIGN_ENGINE || 'false' }}
+          DESIGN_ENGINE_LIVE: ${{ vars.DESIGN_ENGINE_LIVE || 'false' }}
           DRY_RUN: ${{ inputs.dry_run }}
           FORCE_SLOT: ${{ inputs.slot }}
           FORCE_PILLAR: ${{ inputs.pillar }}
