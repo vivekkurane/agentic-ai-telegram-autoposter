@@ -25,6 +25,7 @@ START = {"display": 0, "balanced": 1, "compact": 2}
 MAX_BUILDS = 60  # measured layouts per archetype (each is a few ms; nothing is drawn until one passes)
 GROW_SPARE = 0.12  # a card whose content leaves more than this share of the page empty may be drawn larger
 GROW_SCALES = (1.30, 1.22, 1.12)  # the sizes a short card may be drawn at, largest first (every one must pass every check)
+WRAP_OK_SPARE = 0.20  # a size that wraps a heading is used only when no other size works AND this share of the page would stay empty
 
 
 class LayoutError(RuntimeError):
@@ -80,7 +81,7 @@ def _optional_drawn(spec: DesignSpec, content: Content, drop: frozenset[str]) ->
 
 def _heads_wrap_more(base: Scene, bigger: Scene) -> bool:
     """True when a heading (a column or step title) that fitted on one line now wraps: "Low (0 to / 0.3)" reads worse than
-    the smaller size it came from, so such a size is not used."""
+    the smaller size it came from, so such a size is normally not used (see WRAP_OK_SPARE in `_grow`)."""
     before = {t.ref: len(t.lines) for t in base.texts() if t.role == "text:head"}
     return any(len(t.lines) > before.get(t.ref, len(t.lines)) for t in bigger.texts() if t.role == "text:head")
 
@@ -88,11 +89,13 @@ def _heads_wrap_more(base: Scene, bigger: Scene) -> bool:
 def _grow(scene, ctx, background, vspec, content, optional, prof, spec):
     """For a short card (the content left a lot of the page empty at the size it first fitted): the same layout at the
     largest size in GROW_SCALES that fits and passes every Scene check, so the content fills the page instead of
-    leaving a band of empty space. A card the author asked to be compact is left alone. Returns (scene, issues, scale)
-    or None."""
+    leaving a band of empty space. A size that would wrap a heading onto a second line is skipped, unless no other size
+    works and the card would otherwise keep more than WRAP_OK_SPARE of the page empty: a two-line heading reads better
+    than a quarter-page void. A card the author asked to be compact is left alone. Returns (scene, issues, scale) or None."""
     area = prof.content_bottom - prof.margin
     if spec.scale == "compact" or scene.meta.get("spare", 0) <= GROW_SPARE * area:
         return None
+    wrapped = None  # the largest size that passes every check but wraps a heading
     for size in GROW_SCALES:
         if size <= ctx.scale:
             break
@@ -100,11 +103,15 @@ def _grow(scene, ctx, background, vspec, content, optional, prof, spec):
             bigger = build(replace(ctx, scale=size), background)
         except Misfit:
             continue
-        if _heads_wrap_more(scene, bigger):
-            continue
         issues = qa.check_scene(bigger, prof, content, optional=optional)
-        if not qa.blocking(issues):
-            return bigger, issues, size
+        if qa.blocking(issues):
+            continue
+        if _heads_wrap_more(scene, bigger):
+            wrapped = wrapped or (bigger, issues, size)
+            continue
+        return bigger, issues, size
+    if wrapped is not None and scene.meta.get("spare", 0) > WRAP_OK_SPARE * area:
+        return wrapped
     return None
 
 

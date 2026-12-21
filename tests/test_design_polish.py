@@ -402,3 +402,60 @@ class EmptyBandTests(unittest.TestCase):
         result = render(spec, c)
         self.assertGreater(result.meta["scale"], 1.12)
         self.assertEqual(qa.blocking(result.warnings), [])
+
+
+class WrappedHeadingGrowthTests(unittest.TestCase):
+    """P1.3-1b-3 follow-up: a size that wraps a heading is normally skipped, but a card that would otherwise keep a
+    large void (the live validation's "MCP vs function calling", band 0.289) is drawn at the largest size that passes."""
+
+    @staticmethod
+    def topic(tid):
+        from autopost.design.evaluation.dataset import TOPICS
+        from autopost.design.evaluation.runner import _content
+        return _content(next(t for t in TOPICS if t.id == tid), "@AgenticAIGenAI")
+
+    @staticmethod
+    def spec_for(c):
+        return parse_spec(make_spec("comparison", "columns", "midnight", c), c)
+
+    def test_a_big_void_is_filled_even_though_a_heading_wraps(self):
+        c = self.topic("T09")
+        result = render(self.spec_for(c), c, draw=False)
+        self.assertGreater(result.meta["scale"], 1.12)
+        self.assertLessEqual(largest_empty_band(result.scene), 0.20)
+        self.assertEqual(qa.blocking(result.warnings), [])
+        heads = [len(t.lines) for t in result.scene.texts() if t.role == "text:head"]
+        self.assertGreater(max(heads), 1)  # the price of filling the page: one heading takes two lines
+
+    def test_without_the_exception_the_card_keeps_the_void(self):
+        c = self.topic("T09")
+        old = engine.WRAP_OK_SPARE
+        engine.WRAP_OK_SPARE = 10.0  # the exception is off: wrapped sizes are never used
+        try:
+            result = render(self.spec_for(c), c, draw=False)
+        finally:
+            engine.WRAP_OK_SPARE = old
+        self.assertLessEqual(result.meta["scale"], 1.0)
+        self.assertGreater(largest_empty_band(result.scene), 0.20)
+
+    def test_a_clean_size_is_preferred_over_a_wrapped_one(self):
+        c = self.topic("T13")
+        result = render(self.spec_for(c), c, draw=False)
+        self.assertGreater(result.meta["scale"], 1.0)
+        self.assertEqual(max(len(t.lines) for t in result.scene.texts() if t.role == "text:head"), 1)
+
+    def test_the_exception_needs_a_large_void(self):
+        c = self.topic("T09")
+        result = render(self.spec_for(c), c, draw=False)
+        old = engine.WRAP_OK_SPARE
+        engine.WRAP_OK_SPARE = 0.95  # the card would have to be 95% empty: not the case
+        try:
+            held = render(self.spec_for(c), c, draw=False)
+        finally:
+            engine.WRAP_OK_SPARE = old
+        self.assertLess(held.meta["scale"], result.meta["scale"])
+
+    def test_the_rendered_card_passes_every_check(self):
+        c = self.topic("T09")
+        result = render(self.spec_for(c), c)
+        self.assertEqual(qa.blocking(result.warnings), [])
