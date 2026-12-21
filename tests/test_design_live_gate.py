@@ -116,14 +116,12 @@ class GateTests(unittest.TestCase):
             self.assertNotEqual(step.unavailable, "")
             self.assertIn("not available", step.report_lines()[0])
 
-    def test_the_pipeline_expression_and_the_workflow_are_unchanged(self):
+    def test_the_pipeline_expression_is_unchanged_and_the_flags_are_read_only_in_design_step(self):
         with open(os.path.join(ROOT, "main.py"), encoding="utf-8") as fh:
             source = fh.read()
         self.assertIn("design_step.DesignStep.from_env(client, dry_run=dry_run)", source)
         self.assertNotIn('"DESIGN_ENGINE_LIVE"', source)  # the flags are read only inside design_step.py
-        with open(os.path.join(ROOT, ".github", "workflows", "autopost.yml"), encoding="utf-8") as fh:
-            workflow = fh.read()
-        self.assertNotIn("DESIGN_ENGINE", workflow, "this step must not switch the Director on in any workflow")
+        # The workflow passes the two switches through, default off: see tests/test_design_workflow_vars.py.
 
 
 class FakeTelegram:
