@@ -831,5 +831,19 @@
     "updated_at": "2026-12-24T14:22:46+05:30",
     "rev": 2,
     "reason": "AuthenticationError: 401 invalid x-api-key (request_id: req_011CiLGTQP146YbpZf9cfLRV, path: /v1/messages, type: authentication_error)"
+  },
+  {
+    "slot_id": "2026-12-24-1900-IST",
+    "date": "2026-12-24",
+    "slot": "pm",
+    "attempts": 1,
+    "pillar": "interview",
+    "status": "failed",
+    "trigger": "external",
+    "run_id": "51595153145",
+    "started_at": "2026-12-24T19:09:34+05:30",
+    "updated_at": "2026-12-24T19:09:35+05:30",
+    "rev": 2,
+    "reason": "AuthenticationError: 401 invalid x-api-key (request_id: req_011CiLeKxxukW1Q9kDxbx1mW, path: /v1/messages, type: authentication_error)"
   }
 ]
