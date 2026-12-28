@@ -1128,5 +1128,19 @@
     "updated_at": "2026-12-28T10:23:12+05:30",
     "rev": 2,
     "reason": "AuthenticationError: 401 invalid x-api-key (request_id: req_011CiTXRX7XbjzpMXPfRWUoq, path: /v1/messages, type: authentication_error)"
+  },
+  {
+    "slot_id": "2026-12-28-1400-IST",
+    "date": "2026-12-28",
+    "slot": "mid",
+    "attempts": 1,
+    "pillar": "research",
+    "status": "failed",
+    "trigger": "external",
+    "run_id": "52257193311",
+    "started_at": "2026-12-28T14:09:29+05:30",
+    "updated_at": "2026-12-28T14:09:35+05:30",
+    "rev": 2,
+    "reason": "BadRequestError: 400 Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits. (request_id: req_011CiTpgmfn9cAteBfuYmc3H, path: /v1/messages, type: invalid_request_error)"
   }
 ]
