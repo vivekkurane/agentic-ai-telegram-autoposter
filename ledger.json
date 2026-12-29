@@ -1209,5 +1209,19 @@
     "updated_at": "2026-12-29T10:23:57+05:30",
     "rev": 2,
     "reason": "BadRequestError: 400 Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits. (request_id: req_011CiVRHjHqxn1YdkDsAttbg, path: /v1/messages, type: invalid_request_error)"
+  },
+  {
+    "slot_id": "2026-12-29-1400-IST",
+    "date": "2026-12-29",
+    "slot": "mid",
+    "attempts": 1,
+    "pillar": "research",
+    "status": "failed",
+    "trigger": "external",
+    "run_id": "52482151549",
+    "started_at": "2026-12-29T14:09:18+05:30",
+    "updated_at": "2026-12-29T14:09:24+05:30",
+    "rev": 2,
+    "reason": "BadRequestError: 400 Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits. (request_id: req_011CiViUrJ4dBJshaFn5jXu7, path: /v1/messages, type: invalid_request_error)"
   }
 ]
